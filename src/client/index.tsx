@@ -63,6 +63,14 @@ export function apply(ctx: Context): void {
   if (!client.slots) return
 
   let layoutRef: LayoutServiceLike | undefined
+  let workspaceRef: {
+    openSession?(id: string): void
+    startSession?(
+      workspaceId: string | undefined,
+      opts?: { readonly prompt?: string; readonly whenDraftExists?: string },
+    ): void
+  } | undefined
+  let sessionCtrlRef: { openSession?(id: string): void } | undefined
   let activeExternalSignal: { readonly tab: WorkbenchTabId; readonly seq: number } | undefined
   const tabListeners = new Set<(sig: { readonly tab: WorkbenchTabId; readonly seq: number }) => void>()
   let tabSeq = 0
@@ -115,8 +123,7 @@ export function apply(ctx: Context): void {
     }, 'dsh-workbench-analytics: stylesheet')
   }
 
-  // Safely bind optional 'layout' via ctx.inject(['layout']) so Cordis never throws
-  // "cannot get property 'layout' without inject".
+  // Redirect any external navigation to standalone 'task-board' panel into the merged 工作台 tab.
   if (typeof client.inject === 'function') {
     client.inject(['layout'], (layoutCtx) => {
       const layout = layoutCtx.layout
@@ -129,8 +136,8 @@ export function apply(ctx: Context): void {
           }
         }
         const handleChange = (): void => {
-          if (panelInfo.getSnapshot()?.activePanelId === 'schedules') {
-            requestTab('schedules')
+          if (panelInfo.getSnapshot()?.activePanelId === 'task-board') {
+            requestTab('board')
             try {
               layout.selectPanel('workbench-analytics')
             } catch {
@@ -144,16 +151,31 @@ export function apply(ctx: Context): void {
           unsubscribe()
           if (layoutRef === layout) layoutRef = undefined
         }
-      }, 'dsh-workbench-analytics: redirect-schedules-panel')
+      }, 'dsh-workbench-analytics: redirect-task-board-panel')
+    })
+    client.inject(['uiWorkspace'], (wsCtx) => {
+      const ws = (wsCtx as unknown as { uiWorkspace?: typeof workspaceRef }).uiWorkspace
+      workspaceRef = ws
+      wsCtx.effect(() => () => {
+        if (workspaceRef === ws) workspaceRef = undefined
+      }, 'dsh-workbench-analytics: uiWorkspace')
+    })
+
+    client.inject(['sessionController'], (scCtx) => {
+      const sc = (scCtx as unknown as { sessionController?: typeof sessionCtrlRef }).sessionController
+      sessionCtrlRef = sc
+      scCtx.effect(() => () => {
+        if (sessionCtrlRef === sc) sessionCtrlRef = undefined
+      }, 'dsh-workbench-analytics: sessionController')
     })
   }
 
   const openSession = (sessionId: string): void => {
-    const controller = client.get<{ openSession?: (id: string) => void }>('sessionController')
+    const controller = sessionCtrlRef ?? client.get<{ openSession?: (id: string) => void }>('sessionController')
     if (typeof controller?.openSession === 'function') {
       controller.openSession(sessionId)
     } else {
-      const workspace = client.get<{ openSession?: (id: string) => void }>('uiWorkspace')
+      const workspace = workspaceRef ?? client.get<{ openSession?: (id: string) => void }>('uiWorkspace')
       workspace?.openSession?.(sessionId)
     }
     layoutRef?.selectPanel(null)
@@ -164,7 +186,7 @@ export function apply(ctx: Context): void {
   }
 
   const startPrompt = (prompt: string): void => {
-    const workspace = client.get<{
+    const workspace = workspaceRef ?? client.get<{
       startSession?: (
         workspaceId: string | undefined,
         opts?: { readonly prompt?: string; readonly whenDraftExists?: string },

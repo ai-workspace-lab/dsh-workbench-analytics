@@ -5,7 +5,7 @@ export type WorkbenchTabId =
   | 'models'
   | 'todos'
   | 'projects'
-  | 'schedules'
+  | 'board'
   | 'inbox'
 
 export type TaskThreadStatus = 'pending' | 'in_progress' | 'completed'
@@ -139,92 +139,63 @@ export interface WorkbenchAnalyticsConfig {
   readonly maxRecentRows?: number
 }
 
-export type WorkbenchScheduleStatus = 'active' | 'paused' | 'ended'
+export type TaskBoardColumn = 'backlog' | 'todo' | 'in_progress' | 'done' | 'failed'
 
-export type WorkbenchScheduleKind =
-  | 'after'
-  | 'at'
-  | 'every'
-  | 'daily'
-  | 'weekly'
-  | 'cron'
-  | 'rrule'
+export type TaskBoardPriority = 'low' | 'medium' | 'high'
 
-export type WorkbenchScheduleTiming =
-  | { readonly kind: 'after'; readonly after_seconds: number }
-  | {
-      readonly kind: 'at'
-      readonly at: string | { readonly date: string; readonly time: string; readonly time_zone: string }
-    }
-  | { readonly kind: 'every'; readonly every_seconds: number }
-  | { readonly kind: 'daily'; readonly daily: { readonly time: string; readonly time_zone: string } }
-  | {
-      readonly kind: 'weekly'
-      readonly weekly: {
-        readonly time: string
-        readonly time_zone: string
-        readonly weekdays: readonly number[]
-      }
-    }
-  | {
-      readonly kind: 'cron'
-      readonly cron: { readonly expression: string; readonly time_zone: string }
-    }
-  | { readonly kind: 'rrule'; readonly rrule: string }
-
-export interface WorkbenchScheduleDeliveryReceipt {
-  readonly scheduledAt: string
-  readonly deliveredAt: string
-  readonly targetSessionId: string
-}
-
-export interface WorkbenchScheduleItem {
+export interface TaskBoardItem {
   readonly id: string
-  readonly kind: WorkbenchScheduleKind
   readonly title: string
-  readonly prompt: string
-  readonly status: WorkbenchScheduleStatus
-  readonly scheduledAt: string
-  readonly ruleSummary: string
-  readonly timeZone?: string
-  readonly targetKind: 'session' | 'new_once' | 'new'
-  readonly targetSessionId?: string
-  readonly workspacePath?: string
-  readonly createdAt?: string
-  readonly updatedAt?: string
-  readonly executionActive?: boolean
-  readonly lastDelivery?: WorkbenchScheduleDeliveryReceipt
+  readonly description: string
+  readonly status: TaskBoardColumn
+  readonly priority: TaskBoardPriority
+  readonly project: string
+  readonly org?: string
+  readonly archived: boolean
+  readonly source: 'local' | 'github'
+  readonly githubRef?: string
+  readonly githubUrl?: string
+  readonly labels: readonly string[]
+  readonly taskTotal: number
+  readonly taskDone: number
+  readonly createdAtMs: number
+  readonly updatedAtMs: number
 }
 
-export interface WorkbenchScheduleCounts {
-  readonly all: number
-  readonly active: number
-  readonly paused: number
-  readonly ended: number
+export interface TaskBoardCounts {
+  readonly backlog: number
+  readonly todo: number
+  readonly in_progress: number
+  readonly done: number
+  readonly failed: number
+  readonly archived: number
+  readonly total: number
 }
 
-export interface WorkbenchScheduleListResponse {
-  readonly available: boolean
-  readonly items: readonly WorkbenchScheduleItem[]
-  readonly counts: WorkbenchScheduleCounts
-  readonly message?: string
+export interface TaskBoardListResponse {
+  readonly items: readonly TaskBoardItem[]
+  readonly counts: TaskBoardCounts
+  readonly projects: readonly string[]
 }
 
-export interface WorkbenchScheduleCreateInput {
+export interface TaskBoardCreateInput {
   readonly title: string
-  readonly prompt: string
-  readonly timing: WorkbenchScheduleTiming
-  readonly workspacePath?: string
-  readonly targetMode?: 'new_once' | 'new'
+  readonly description?: string
+  readonly status?: TaskBoardColumn
+  readonly priority?: TaskBoardPriority
+  readonly project?: string
+  readonly org?: string
+  readonly labels?: readonly string[]
 }
 
-export interface WorkbenchScheduleUpdateInput {
+export interface TaskBoardUpdateInput {
   readonly id: string
-  readonly active?: boolean
   readonly title?: string
-  readonly prompt?: string
-  readonly timing?: WorkbenchScheduleTiming
-  readonly expectedUpdatedAt?: string | null
+  readonly description?: string
+  readonly status?: TaskBoardColumn
+  readonly priority?: TaskBoardPriority
+  readonly project?: string
+  readonly archived?: boolean
 }
 
 export interface GitHubOrganizationItem {
@@ -323,4 +294,15 @@ export interface GitHubSyncDataResponse {
 export interface GitHubSyncRequest {
   readonly orgs?: readonly string[]
   readonly includeClosed?: boolean
+}
+
+export interface TaskBoardSyncGitHubRequest extends GitHubSyncRequest {
+  readonly useCache?: boolean
+}
+
+export interface TaskBoardSyncGitHubResponse {
+  readonly imported: number
+  readonly updated: number
+  readonly board: TaskBoardListResponse
+  readonly github: GitHubSyncDataResponse
 }

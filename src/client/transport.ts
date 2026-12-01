@@ -1,24 +1,23 @@
 import type {
   GitHubSyncDataResponse,
   GitHubSyncRequest,
+  TaskBoardCreateInput,
+  TaskBoardItem,
+  TaskBoardListResponse,
+  TaskBoardSyncGitHubRequest,
+  TaskBoardSyncGitHubResponse,
+  TaskBoardUpdateInput,
   WorkbenchAnalyticsSummary,
-  WorkbenchScheduleCreateInput,
-  WorkbenchScheduleItem,
-  WorkbenchScheduleListResponse,
-  WorkbenchScheduleUpdateInput,
   WorkbenchTimeRange,
 } from '../types.js'
 
 export interface WorkbenchClientTransport {
   getSummary(range: WorkbenchTimeRange): Promise<WorkbenchAnalyticsSummary>
-  listSchedules?(): Promise<WorkbenchScheduleListResponse>
-  createSchedule?(input: WorkbenchScheduleCreateInput): Promise<WorkbenchScheduleItem>
-  updateSchedule?(input: WorkbenchScheduleUpdateInput): Promise<WorkbenchScheduleItem>
-  runSchedule?(
-    id: string,
-  ): Promise<{ readonly status: 'delivered' | 'pending'; readonly item?: WorkbenchScheduleItem }>
-  deleteSchedule?(id: string, expectedUpdatedAt?: string | null): Promise<void>
-  clearEndedSchedules?(): Promise<{ readonly deleted: number }>
+  listBoardTasks?(options?: { readonly includeArchived?: boolean }): Promise<TaskBoardListResponse>
+  createBoardTask?(input: TaskBoardCreateInput): Promise<TaskBoardItem>
+  updateBoardTask?(input: TaskBoardUpdateInput): Promise<TaskBoardItem>
+  deleteBoardTask?(id: string): Promise<void>
+  syncBoardFromGitHub?(request?: TaskBoardSyncGitHubRequest): Promise<TaskBoardSyncGitHubResponse>
   getGitHubData?(): Promise<GitHubSyncDataResponse>
   syncGitHub?(request?: GitHubSyncRequest): Promise<GitHubSyncDataResponse>
 }
@@ -51,48 +50,40 @@ export function createHttpWorkbenchTransport(): WorkbenchClientTransport {
       return payload.summary
     },
 
-    async listSchedules() {
-      return requestJson<WorkbenchScheduleListResponse>('/plugins/workbench-analytics/schedules')
+    async listBoardTasks(options) {
+      const includeArchived = options?.includeArchived ? 'true' : 'false'
+      return requestJson<TaskBoardListResponse>(
+        `/plugins/workbench-analytics/board?includeArchived=${includeArchived}`,
+      )
     },
 
-    async createSchedule(input) {
-      const payload = await requestJson<{ item: WorkbenchScheduleItem }>(
-        '/plugins/workbench-analytics/schedules',
+    async createBoardTask(input) {
+      const payload = await requestJson<{ item: TaskBoardItem }>(
+        '/plugins/workbench-analytics/board',
         { method: 'POST', body: JSON.stringify(input) },
       )
       return payload.item
     },
 
-    async updateSchedule(input) {
-      const payload = await requestJson<{ item: WorkbenchScheduleItem }>(
-        '/plugins/workbench-analytics/schedules',
+    async updateBoardTask(input) {
+      const payload = await requestJson<{ item: TaskBoardItem }>(
+        '/plugins/workbench-analytics/board',
         { method: 'PATCH', body: JSON.stringify(input) },
       )
       return payload.item
     },
 
-    async runSchedule(id) {
-      return requestJson<{ readonly status: 'delivered' | 'pending'; readonly item?: WorkbenchScheduleItem }>(
-        '/plugins/workbench-analytics/schedules/run',
-        { method: 'POST', body: JSON.stringify({ id }) },
-      )
-    },
-
-    async deleteSchedule(id, expectedUpdatedAt) {
-      const params = new URLSearchParams({ id })
-      if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null) {
-        params.set('expectedUpdatedAt', expectedUpdatedAt)
-      }
+    async deleteBoardTask(id) {
       await requestJson<{ deleted: boolean }>(
-        `/plugins/workbench-analytics/schedules?${params.toString()}`,
+        `/plugins/workbench-analytics/board?id=${encodeURIComponent(id)}`,
         { method: 'DELETE' },
       )
     },
 
-    async clearEndedSchedules() {
-      return requestJson<{ readonly deleted: number }>(
-        '/plugins/workbench-analytics/schedules?inactive=true',
-        { method: 'DELETE' },
+    async syncBoardFromGitHub(request) {
+      return requestJson<TaskBoardSyncGitHubResponse>(
+        '/plugins/workbench-analytics/board/sync-github',
+        { method: 'POST', body: JSON.stringify(request ?? {}) },
       )
     },
 

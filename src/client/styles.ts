@@ -601,15 +601,73 @@ body[data-ds-dark-theme] .wb-new-btn {
   }
 }
 
-/* Hide redundant standalone 自动化任务 sidebar row while merged inside 工作台 */
-div[class*="panelEntry"]:has(button[aria-label="自动化任务"]),
-div[class*="panelEntry"]:has(button[aria-label="Automation tasks"]),
-div[class*="panelEntry"]:has(button[aria-label="自動化タスク"]),
-div[class*="panelEntry"]:has(button[aria-label="Tareas de automatización"]),
-div[class*="panelEntry"]:has(button[aria-label="Tâches d'automatisation"]),
-div[class*="panelEntry"]:has(button[aria-label="Automatisierungsaufgaben"]),
-div[class*="panelEntry"]:has(button[aria-label="Задачи автоматизации"]),
-div[class*="panelEntry"]:has(button[aria-label="Tarefas de automação"]) {
+/* Task Board 5-column Kanban layout */
+.wb-board-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(195px, 1fr));
+  gap: 10px;
+  align-items: start;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.wb-board-col {
+  background: var(--wb-surface-muted);
+  border: 1px solid var(--wb-border);
+  border-radius: 12px;
+  padding: 10px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wb-board-col[data-drag-over='true'] {
+  border-color: var(--wb-accent);
+  background: var(--wb-accent-soft);
+}
+
+.wb-board-col-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--wb-border);
+  font-size: 12px;
+}
+
+.wb-board-col-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wb-board-card {
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: grab;
+}
+
+.wb-board-card:hover {
+  border-color: var(--wb-accent);
+}
+
+.wb-board-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+/* Hide redundant standalone 任务看板 sidebar row while merged inside 工作台 (keep 自动化任务 independent) */
+div[class*="panelEntry"]:has(button[aria-label="任务看板"]),
+div[class*="panelEntry"]:has(button[aria-label="Task Board"]) {
   display: none !important;
 }
 `

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type {
   GitHubSyncDataResponse,
+  TaskBoardCreateInput,
+  TaskBoardListResponse,
+  TaskBoardUpdateInput,
   WorkbenchAnalyticsSummary,
-  WorkbenchScheduleCreateInput,
-  WorkbenchScheduleListResponse,
-  WorkbenchScheduleUpdateInput,
   WorkbenchTabId,
   WorkbenchTimeRange,
 } from '../types.js'
 import { ProjectsTab } from './ProjectsTab.js'
-import { SchedulesTab } from './SchedulesTab.js'
+import { TaskBoardTab } from './TaskBoardTab.js'
 import { TodosTab } from './TodosTab.js'
 import { createHttpWorkbenchTransport, type WorkbenchClientTransport } from './transport.js'
 
@@ -19,7 +19,7 @@ export { createHttpWorkbenchTransport }
 export interface WorkbenchAnalyticsPageProps {
   readonly transport?: WorkbenchClientTransport
   readonly initialSummary?: WorkbenchAnalyticsSummary
-  readonly initialSchedules?: WorkbenchScheduleListResponse
+  readonly initialBoard?: TaskBoardListResponse
   readonly initialGitHub?: GitHubSyncDataResponse
   readonly initialTab?: WorkbenchTabId
   readonly externalTabSignal?: { readonly tab: WorkbenchTabId; readonly seq: number }
@@ -33,7 +33,7 @@ const TABS: readonly { id: WorkbenchTabId; label: string }[] = [
   { id: 'models', label: '模型分析' },
   { id: 'todos', label: '我的待办' },
   { id: 'projects', label: '项目 / 专项' },
-  { id: 'schedules', label: '自动化任务' },
+  { id: 'board', label: '任务看板' },
   { id: 'inbox', label: '收件箱' },
 ]
 
@@ -188,7 +188,7 @@ function RhythmRing({
 export function WorkbenchAnalyticsPage({
   transport,
   initialSummary,
-  initialSchedules,
+  initialBoard,
   initialGitHub,
   initialTab = 'overview',
   externalTabSignal,
@@ -206,11 +206,10 @@ export function WorkbenchAnalyticsPage({
   const [showMethodInfo, setShowMethodInfo] = useState(false)
   const [insightOpen, setInsightOpen] = useState(true)
 
-  const [schedules, setSchedules] = useState<WorkbenchScheduleListResponse | null>(
-    initialSchedules ?? null,
-  )
-  const [schedulesLoading, setSchedulesLoading] = useState(false)
-  const [schedulesError, setSchedulesError] = useState<string | null>(null)
+  const [board, setBoard] = useState<TaskBoardListResponse | null>(initialBoard ?? null)
+  const [boardLoading, setBoardLoading] = useState(false)
+  const [boardError, setBoardError] = useState<string | null>(null)
+  const [includeArchived, setIncludeArchived] = useState(false)
 
   const [githubData, setGithubData] = useState<GitHubSyncDataResponse | null>(initialGitHub ?? null)
   const [selectedOrg, setSelectedOrg] = useState('')
@@ -240,19 +239,22 @@ export function WorkbenchAnalyticsPage({
     }
   }, [client, initialSummary, range])
 
-  const loadSchedules = useCallback(async () => {
-    if (!client.listSchedules) return
-    setSchedulesLoading(true)
-    setSchedulesError(null)
-    try {
-      const next = await client.listSchedules()
-      setSchedules(next)
-    } catch (err: unknown) {
-      setSchedulesError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setSchedulesLoading(false)
-    }
-  }, [client])
+  const loadBoard = useCallback(
+    async (withArchived = includeArchived) => {
+      if (!client.listBoardTasks) return
+      setBoardLoading(true)
+      setBoardError(null)
+      try {
+        const next = await client.listBoardTasks({ includeArchived: withArchived })
+        setBoard(next)
+      } catch (err: unknown) {
+        setBoardError(err instanceof Error ? err.message : String(err))
+      } finally {
+        setBoardLoading(false)
+      }
+    },
+    [client, includeArchived],
+  )
 
   const loadGitHubData = useCallback(async () => {
     if (!client.getGitHubData) return
@@ -265,41 +267,26 @@ export function WorkbenchAnalyticsPage({
   }, [client])
 
   useEffect(() => {
-    if (!initialSchedules) void loadSchedules()
+    if (!initialBoard) void loadBoard(includeArchived)
     if (!initialGitHub) void loadGitHubData()
-  }, [initialSchedules, initialGitHub, loadSchedules, loadGitHubData])
+  }, [initialBoard, initialGitHub, loadBoard, loadGitHubData, includeArchived])
 
-  const handleCreateSchedule = async (input: WorkbenchScheduleCreateInput): Promise<void> => {
-    if (!client.createSchedule) throw new Error('Schedule creation unavailable')
-    await client.createSchedule(input)
-    await loadSchedules()
+  const handleCreateTask = async (input: TaskBoardCreateInput): Promise<void> => {
+    if (!client.createBoardTask) throw new Error('Task board creation unavailable')
+    await client.createBoardTask(input)
+    await loadBoard()
   }
 
-  const handleUpdateSchedule = async (input: WorkbenchScheduleUpdateInput): Promise<void> => {
-    if (!client.updateSchedule) throw new Error('Schedule update unavailable')
-    await client.updateSchedule(input)
-    await loadSchedules()
+  const handleUpdateTask = async (input: TaskBoardUpdateInput): Promise<void> => {
+    if (!client.updateBoardTask) throw new Error('Task board update unavailable')
+    await client.updateBoardTask(input)
+    await loadBoard()
   }
 
-  const handleRunSchedule = async (id: string): Promise<void> => {
-    if (!client.runSchedule) throw new Error('Schedule execution unavailable')
-    await client.runSchedule(id)
-    await loadSchedules()
-  }
-
-  const handleDeleteSchedule = async (
-    id: string,
-    expectedUpdatedAt?: string | null,
-  ): Promise<void> => {
-    if (!client.deleteSchedule) throw new Error('Schedule delete unavailable')
-    await client.deleteSchedule(id, expectedUpdatedAt)
-    await loadSchedules()
-  }
-
-  const handleClearEndedSchedules = async (): Promise<void> => {
-    if (!client.clearEndedSchedules) throw new Error('Schedule cleanup unavailable')
-    await client.clearEndedSchedules()
-    await loadSchedules()
+  const handleDeleteTask = async (id: string): Promise<void> => {
+    if (!client.deleteBoardTask) throw new Error('Task board delete unavailable')
+    await client.deleteBoardTask(id)
+    await loadBoard()
   }
 
   const handleSyncGitHub = async (): Promise<void> => {
@@ -307,12 +294,33 @@ export function WorkbenchAnalyticsPage({
     setSyncingGitHub(true)
     setGithubSyncError(null)
     try {
-      const next = await client.syncGitHub(
-        selectedOrg ? { orgs: [selectedOrg] } : {},
-      )
+      const next = await client.syncGitHub(selectedOrg ? { orgs: [selectedOrg] } : {})
       setGithubData(next)
     } catch (err: unknown) {
       setGithubSyncError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSyncingGitHub(false)
+    }
+  }
+
+  const handleSyncGitHubToBoard = async (): Promise<string | void> => {
+    if (!client.syncBoardFromGitHub) {
+      await handleSyncGitHub()
+      return
+    }
+    setSyncingGitHub(true)
+    setGithubSyncError(null)
+    try {
+      const res = await client.syncBoardFromGitHub(
+        selectedOrg ? { orgs: [selectedOrg] } : {},
+      )
+      setBoard(res.board)
+      setGithubData(res.github)
+      return `已从 GitHub 同步并导入 ${res.imported} 项、更新 ${res.updated} 项到任务看板`
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setGithubSyncError(msg)
+      throw err
     } finally {
       setSyncingGitHub(false)
     }
@@ -324,6 +332,7 @@ export function WorkbenchAnalyticsPage({
   const recentGithubIssues = (githubSnapshot?.issues ?? [])
     .filter((i) => i.state === 'open')
     .slice(0, 8)
+  const activeBoardCount = (board?.counts.todo ?? 0) + (board?.counts.in_progress ?? 0)
 
   return (
     <section className="wb-root" data-wb-dashboard="true">
@@ -339,9 +348,9 @@ export function WorkbenchAnalyticsPage({
               onClick={() => setTab(item.id)}
             >
               {item.label}
-              {item.id === 'schedules' && (schedules?.counts.active ?? 0) > 0 && (
+              {item.id === 'board' && activeBoardCount > 0 && (
                 <span style={{ marginLeft: 5, fontSize: 11, color: 'var(--wb-accent)' }}>
-                  {schedules!.counts.active}
+                  {activeBoardCount}
                 </span>
               )}
             </button>
@@ -604,18 +613,25 @@ export function WorkbenchAnalyticsPage({
             />
           )}
 
-          {tab === 'schedules' && (
-            <SchedulesTab
-              data={schedules}
-              loading={schedulesLoading}
-              error={schedulesError}
-              onRefresh={() => void loadSchedules()}
-              onCreate={handleCreateSchedule}
-              onUpdate={handleUpdateSchedule}
-              onRun={handleRunSchedule}
-              onDelete={handleDeleteSchedule}
-              onClearEnded={handleClearEndedSchedules}
-              onOpenSession={onOpenSession}
+          {tab === 'board' && (
+            <TaskBoardTab
+              board={board}
+              loading={boardLoading}
+              error={boardError}
+              includeArchived={includeArchived}
+              githubStatus={githubStatus}
+              githubSnapshot={githubSnapshot}
+              selectedOrg={selectedOrg}
+              syncingGitHub={syncingGitHub}
+              syncError={githubSyncError}
+              onToggleArchived={() => setIncludeArchived((prev) => !prev)}
+              onRefresh={() => void loadBoard()}
+              onCreateTask={handleCreateTask}
+              onUpdateTask={handleUpdateTask}
+              onDeleteTask={handleDeleteTask}
+              onSelectOrg={setSelectedOrg}
+              onSyncGitHubToBoard={handleSyncGitHubToBoard}
+              onStartPrompt={onStartPrompt}
             />
           )}
 
@@ -694,11 +710,11 @@ export function WorkbenchAnalyticsPage({
             </div>
 
             <div className="wb-card">
-              <h3 className="wb-section-title">自动化与 GitHub 连接</h3>
+              <h3 className="wb-section-title">任务看板与 GitHub 连接</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '7px 10px', fontSize: 12 }}>
-                <span style={{ color: 'var(--wb-text-muted)' }}>运行中自动化任务</span>
-                <button type="button" className="wb-link-btn" onClick={() => setTab('schedules')}>
-                  {`${schedules?.counts.active ?? 0} 项`}
+                <span style={{ color: 'var(--wb-text-muted)' }}>看板待办 / 进行中</span>
+                <button type="button" className="wb-link-btn" onClick={() => setTab('board')}>
+                  {`${board?.counts.todo ?? 0} / ${board?.counts.in_progress ?? 0}`}
                 </button>
                 <span style={{ color: 'var(--wb-text-muted)' }}>GitHub 组织 / 仓库</span>
                 <button type="button" className="wb-link-btn" onClick={() => setTab('projects')}>

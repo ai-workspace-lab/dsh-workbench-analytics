@@ -1,16 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { GitHubSyncError } from './github-sync.js'
-import { ScheduleBridgeError } from './schedules.js'
+import { TaskBoardError } from './task-board.js'
 import type {
   GitHubConnectorStatus,
   GitHubSyncDataResponse,
   GitHubSyncRequest,
+  TaskBoardCreateInput,
+  TaskBoardItem,
+  TaskBoardListResponse,
+  TaskBoardSyncGitHubRequest,
+  TaskBoardSyncGitHubResponse,
+  TaskBoardUpdateInput,
   WorkbenchAnalyticsSummary,
-  WorkbenchScheduleCreateInput,
-  WorkbenchScheduleItem,
-  WorkbenchScheduleListResponse,
-  WorkbenchScheduleUpdateInput,
   WorkbenchTimeRange,
 } from './types.js'
 
@@ -27,14 +29,11 @@ interface WebServerLike {
 
 export interface WorkbenchSummaryProvider {
   getSummary(range: WorkbenchTimeRange): Promise<WorkbenchAnalyticsSummary>
-  listSchedules?(): Promise<WorkbenchScheduleListResponse>
-  createSchedule?(input: WorkbenchScheduleCreateInput): Promise<WorkbenchScheduleItem>
-  updateSchedule?(input: WorkbenchScheduleUpdateInput): Promise<WorkbenchScheduleItem>
-  runSchedule?(
-    id: string,
-  ): Promise<{ readonly status: 'delivered' | 'pending'; readonly item?: WorkbenchScheduleItem }>
-  deleteSchedule?(id: string, expectedUpdatedAt?: string | null): Promise<{ readonly deleted: boolean }>
-  clearEndedSchedules?(): Promise<{ readonly deleted: number }>
+  listBoardTasks?(options?: { readonly includeArchived?: boolean }): Promise<TaskBoardListResponse>
+  createBoardTask?(input: TaskBoardCreateInput): Promise<TaskBoardItem>
+  updateBoardTask?(input: TaskBoardUpdateInput): Promise<TaskBoardItem>
+  deleteBoardTask?(id: string): Promise<{ readonly deleted: boolean }>
+  syncBoardFromGitHub?(request?: TaskBoardSyncGitHubRequest): Promise<TaskBoardSyncGitHubResponse>
   getGitHubStatus?(): Promise<GitHubConnectorStatus>
   getGitHubData?(): Promise<GitHubSyncDataResponse>
   syncGitHub?(request?: GitHubSyncRequest): Promise<GitHubSyncDataResponse>
@@ -50,7 +49,7 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
 }
 
 function sendError(res: ServerResponse, error: unknown): void {
-  if (error instanceof ScheduleBridgeError || error instanceof GitHubSyncError) {
+  if (error instanceof TaskBoardError || error instanceof GitHubSyncError) {
     sendJson(res, error.statusCode, { error: error.message, code: error.code })
     return
   }
@@ -83,7 +82,7 @@ async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
     const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : (chunk as Buffer)
     total += buf.length
     if (total > MAX_BODY_BYTES) {
-      throw new ScheduleBridgeError('请求体过大 (超过 64 KB)', 413, 'payload_too_large')
+      throw new TaskBoardError('请求体过大 (超过 64 KB)', 413, 'payload_too_large')
     }
     rawChunks.push(buf)
   }
@@ -92,7 +91,7 @@ async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
   try {
     return JSON.parse(text) as T
   } catch {
-    throw new ScheduleBridgeError('请求体不是有效的 JSON', 400, 'invalid_json')
+    throw new TaskBoardError('请求体不是有效的 JSON', 400, 'invalid_json')
   }
 }
 
@@ -150,67 +149,53 @@ export function applyWorkbenchAnalyticsRoutes(
   disposers.push(
     server.register({
       kind: 'exact',
-      path: '/plugins/workbench-analytics/schedules',
+      path: '/plugins/workbench-analytics/board',
       handler: guard(async (req, res) => {
         const method = (req.method ?? 'GET').toUpperCase()
         if (method === 'GET') {
-          if (!provider.listSchedules) {
-            sendJson(res, 200, {
-              available: false,
-              items: [],
-              counts: { all: 0, active: 0, paused: 0, ended: 0 },
-            })
+          if (!provider.listBoardTasks) {
+            sendJson(res, 501, { error: 'Task board unavailable' })
             return
           }
-          const result = await provider.listSchedules()
+          const includeArchived = parseQuery(req.url).get('includeArchived') === 'true'
+          const result = await provider.listBoardTasks({ includeArchived })
           sendJson(res, 200, result)
           return
         }
 
         if (method === 'POST') {
-          if (!provider.createSchedule) {
-            sendJson(res, 501, { error: 'Schedule creation unavailable' })
+          if (!provider.createBoardTask) {
+            sendJson(res, 501, { error: 'Task board creation unavailable' })
             return
           }
-          const body = await readJsonBody<WorkbenchScheduleCreateInput>(req)
-          const item = await provider.createSchedule(body)
+          const body = await readJsonBody<TaskBoardCreateInput>(req)
+          const item = await provider.createBoardTask(body)
           sendJson(res, 201, { item })
           return
         }
 
         if (method === 'PATCH') {
-          if (!provider.updateSchedule) {
-            sendJson(res, 501, { error: 'Schedule update unavailable' })
+          if (!provider.updateBoardTask) {
+            sendJson(res, 501, { error: 'Task board update unavailable' })
             return
           }
-          const body = await readJsonBody<WorkbenchScheduleUpdateInput>(req)
-          const item = await provider.updateSchedule(body)
+          const body = await readJsonBody<TaskBoardUpdateInput>(req)
+          const item = await provider.updateBoardTask(body)
           sendJson(res, 200, { item })
           return
         }
 
         if (method === 'DELETE') {
-          const query = parseQuery(req.url)
-          if (query.get('inactive') === 'true') {
-            if (!provider.clearEndedSchedules) {
-              sendJson(res, 501, { error: 'Clear ended schedules unavailable' })
-              return
-            }
-            const result = await provider.clearEndedSchedules()
-            sendJson(res, 200, result)
-            return
-          }
-          const id = query.get('id')?.trim() ?? ''
+          const id = parseQuery(req.url).get('id')?.trim() ?? ''
           if (!id) {
-            sendJson(res, 400, { error: 'Missing schedule id query parameter' })
+            sendJson(res, 400, { error: 'Missing task id query parameter' })
             return
           }
-          if (!provider.deleteSchedule) {
-            sendJson(res, 501, { error: 'Schedule deletion unavailable' })
+          if (!provider.deleteBoardTask) {
+            sendJson(res, 501, { error: 'Task board deletion unavailable' })
             return
           }
-          const expectedUpdatedAt = query.get('expectedUpdatedAt')
-          const result = await provider.deleteSchedule(id, expectedUpdatedAt)
+          const result = await provider.deleteBoardTask(id)
           sendJson(res, 200, result)
           return
         }
@@ -223,18 +208,18 @@ export function applyWorkbenchAnalyticsRoutes(
   disposers.push(
     server.register({
       kind: 'exact',
-      path: '/plugins/workbench-analytics/schedules/run',
+      path: '/plugins/workbench-analytics/board/sync-github',
       handler: guard(async (req, res) => {
         if ((req.method ?? 'POST').toUpperCase() !== 'POST') {
           sendJson(res, 405, { error: 'Method Not Allowed' })
           return
         }
-        if (!provider.runSchedule) {
-          sendJson(res, 501, { error: 'Schedule execution unavailable' })
+        if (!provider.syncBoardFromGitHub) {
+          sendJson(res, 501, { error: 'Board GitHub sync unavailable' })
           return
         }
-        const body = await readJsonBody<{ readonly id?: string }>(req)
-        const result = await provider.runSchedule(body.id ?? '')
+        const body = await readJsonBody<TaskBoardSyncGitHubRequest>(req)
+        const result = await provider.syncBoardFromGitHub(body)
         sendJson(res, 200, result)
       }),
     }),

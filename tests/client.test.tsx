@@ -7,7 +7,7 @@ import * as clientPlugin from '../src/client/index.js'
 import { WorkbenchAnalyticsPage } from '../src/client/WorkbenchAnalyticsPage.js'
 
 describe('workbench-analytics client UI', () => {
-  it('renders 6-tab dashboard including merged 自动化任务 tab, KPI grid, heatmap, and insights', () => {
+  it('renders 6-tab dashboard including merged 任务看板 tab, KPI grid, heatmap, and insights', () => {
     const now = Date.UTC(2026, 11, 1, 12, 0, 0)
     const summary = aggregateWorkbenchSummary(
       [
@@ -31,10 +31,18 @@ describe('workbench-analytics client UI', () => {
     const html = renderToStaticMarkup(
       createElement(WorkbenchAnalyticsPage, {
         initialSummary: summary,
-        initialSchedules: {
-          available: true,
+        initialBoard: {
           items: [],
-          counts: { all: 1, active: 1, paused: 0, ended: 0 },
+          projects: [],
+          counts: {
+            backlog: 0,
+            todo: 2,
+            in_progress: 1,
+            done: 0,
+            failed: 0,
+            archived: 0,
+            total: 3,
+          },
         },
       }),
     )
@@ -43,10 +51,11 @@ describe('workbench-analytics client UI', () => {
     expect(html).toContain('模型分析')
     expect(html).toContain('我的待办')
     expect(html).toContain('项目 / 专项')
-    expect(html).toContain('自动化任务')
+    expect(html).toContain('任务看板')
+    expect(html).not.toContain('data-wb-tab="schedules"')
     expect(html).toContain('收件箱')
     expect(html).toContain('工作洞察')
-    expect(html).toContain('自动化与 GitHub 连接')
+    expect(html).toContain('任务看板与 GitHub 连接')
     expect(html).toContain('7 日工作负荷趋势')
     expect(html).toContain('本周节奏')
     expect(html).toContain('AI 整理建议')
@@ -54,40 +63,59 @@ describe('workbench-analytics client UI', () => {
     expect(html).toContain('qwen2.5-coder:latest')
   })
 
-  it('renders 自动化任务 tab content with schedule rule summary and controls', () => {
+  it('renders 任务看板 5 Kanban columns, board cards, and GitHub sync controls', () => {
     const now = Date.UTC(2026, 11, 1, 12, 0, 0)
     const summary = aggregateWorkbenchSummary([], 'all', now)
     const html = renderToStaticMarkup(
       createElement(WorkbenchAnalyticsPage, {
         initialSummary: summary,
-        initialTab: 'schedules',
-        onOpenSession: () => {},
-        initialSchedules: {
-          available: true,
-          counts: { all: 1, active: 1, paused: 0, ended: 0 },
+        initialTab: 'board',
+        onStartPrompt: () => {},
+        initialBoard: {
+          projects: ['ai-workspace-lab/dsh-workbench-analytics'],
+          counts: {
+            backlog: 0,
+            todo: 1,
+            in_progress: 0,
+            done: 0,
+            failed: 0,
+            archived: 0,
+            total: 1,
+          },
           items: [
             {
-              id: 'sch-100',
-              kind: 'daily',
-              title: 'GitHub 组织日报同步',
-              prompt: '拉取 ai-workspace-lab 组织下最新 Issue',
-              status: 'active',
-              scheduledAt: '2026-12-02T01:00:00.000Z',
-              ruleSummary: '每天 09:00 (Asia/Shanghai)',
-              targetKind: 'new_once',
-              targetSessionId: 'sess-sched-1',
+              id: 'tb-gh-1',
+              title: 'Merge Task Board into Workbench Tab',
+              description: 'GitHub Issue · @shenlan',
+              status: 'todo',
+              priority: 'high',
+              project: 'ai-workspace-lab/dsh-workbench-analytics',
+              org: 'ai-workspace-lab',
+              archived: false,
+              source: 'github',
+              githubRef: 'ai-workspace-lab/dsh-workbench-analytics#18',
+              githubUrl: 'https://github.com/ai-workspace-lab/dsh-workbench-analytics/issues/18',
+              labels: ['enhancement'],
+              taskTotal: 3,
+              taskDone: 1,
+              createdAtMs: now - 1000,
+              updatedAtMs: now,
             },
           ],
         },
       }),
     )
 
-    expect(html).toContain('data-wb-panel="schedules"')
-    expect(html).toContain('GitHub 组织日报同步')
-    expect(html).toContain('每天 09:00 (Asia/Shanghai)')
-    expect(html).toContain('立即运行')
-    expect(html).toContain('暂停')
-    expect(html).toContain('打开会话')
+    expect(html).toContain('data-wb-panel="board"')
+    expect(html).toContain('待规划')
+    expect(html).toContain('待办')
+    expect(html).toContain('进行中')
+    expect(html).toContain('已完成')
+    expect(html).toContain('已失败')
+    expect(html).toContain('Merge Task Board into Workbench Tab')
+    expect(html).toContain('ai-workspace-lab/dsh-workbench-analytics#18')
+    expect(html).toContain('同步 GitHub 到看板')
+    expect(html).toContain('执行')
   })
 
   it('renders GitHub organizations, projects, repos, and issues in 项目/专项 and 我的待办 tabs', () => {
@@ -194,7 +222,7 @@ describe('workbench-analytics client UI', () => {
     expect(todosHtml).toContain('在 DSH 中处理')
   })
 
-  it('registers sidebar and main slots on a real Cordis Context without throwing on optional layout', async () => {
+  it('redirects task-board panel to workbench-analytics and keeps schedules untouched', async () => {
     const ctx = new Context()
     const registered: Array<Record<string, unknown>> = []
     const selectedPanels: Array<string | null> = []
@@ -239,6 +267,12 @@ describe('workbench-analytics client UI', () => {
 
     expect(registered.some((o) => o.name === 'sidebar.panellist' && o.id === 'workbench-analytics')).toBe(true)
     expect(registered.some((o) => o.name === 'main' && o.key === 'workbench-analytics')).toBe(true)
+    // 'schedules' remains completely independent
+    expect(selectedPanels).toEqual([])
+
+    // Selecting 'task-board' redirects to 'workbench-analytics'
+    activePanelId = 'task-board'
+    for (const l of listeners) l()
     expect(selectedPanels).toContain('workbench-analytics')
   })
 })

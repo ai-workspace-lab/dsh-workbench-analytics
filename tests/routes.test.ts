@@ -70,8 +70,8 @@ describe('workbench-analytics routes', () => {
     expect(parsed.summary.kpis.taskThreads).toBe(0)
     expect(parsed.summary.heatmap.cells).toHaveLength(52 * 7)
 
-    expect(routes.has('/plugins/workbench-analytics/schedules')).toBe(true)
-    expect(routes.has('/plugins/workbench-analytics/schedules/run')).toBe(true)
+    expect(routes.has('/plugins/workbench-analytics/board')).toBe(true)
+    expect(routes.has('/plugins/workbench-analytics/board/sync-github')).toBe(true)
     expect(routes.has('/plugins/workbench-analytics/github/status')).toBe(true)
     expect(routes.has('/plugins/workbench-analytics/github/data')).toBe(true)
     expect(routes.has('/plugins/workbench-analytics/github/sync')).toBe(true)
