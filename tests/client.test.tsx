@@ -1,7 +1,9 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 import { aggregateWorkbenchSummary } from '../src/aggregator.js'
+import * as clientPlugin from '../src/client/index.js'
 import { WorkbenchAnalyticsPage } from '../src/client/WorkbenchAnalyticsPage.js'
 
 describe('workbench-analytics client UI', () => {
@@ -190,5 +192,53 @@ describe('workbench-analytics client UI', () => {
     expect(todosHtml).toContain('Sync GitHub Issues inside Workbench')
     expect(todosHtml).toContain('任务清单 2/3')
     expect(todosHtml).toContain('在 DSH 中处理')
+  })
+
+  it('registers sidebar and main slots on a real Cordis Context without throwing on optional layout', async () => {
+    const ctx = new Context()
+    const registered: Array<Record<string, unknown>> = []
+    const selectedPanels: Array<string | null> = []
+    let activePanelId: string | null = 'schedules'
+    const listeners = new Set<() => void>()
+
+    class MockSlots extends Service {
+      constructor(c: Context) {
+        super(c, 'slots')
+      }
+      inject(_name: string, factory: () => () => void) {
+        return factory()
+      }
+      register(options: Record<string, unknown>) {
+        registered.push(options)
+        return () => {}
+      }
+    }
+
+    class MockLayout extends Service {
+      readonly panelInfo = {
+        getSnapshot: () => ({ activePanelId }),
+        subscribe: (fn: () => void) => {
+          listeners.add(fn)
+          return () => listeners.delete(fn)
+        },
+      }
+      constructor(c: Context) {
+        super(c, 'layout')
+      }
+      selectPanel(panelId: string | null) {
+        activePanelId = panelId
+        selectedPanels.push(panelId)
+        for (const l of listeners) l()
+      }
+    }
+
+    ctx.plugin(MockSlots)
+    ctx.plugin(MockLayout)
+    ctx.plugin(clientPlugin)
+    await new Promise((r) => setTimeout(r, 20))
+
+    expect(registered.some((o) => o.name === 'sidebar.panellist' && o.id === 'workbench-analytics')).toBe(true)
+    expect(registered.some((o) => o.name === 'main' && o.key === 'workbench-analytics')).toBe(true)
+    expect(selectedPanels).toContain('workbench-analytics')
   })
 })

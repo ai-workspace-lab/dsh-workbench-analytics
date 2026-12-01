@@ -16,6 +16,11 @@ interface ObservableLike<T> {
   subscribe(listener: () => void): () => void
 }
 
+interface LayoutServiceLike {
+  selectPanel(panelId: string | null): void
+  readonly panelInfo?: ObservableLike<PanelInfoSnapshot>
+}
+
 interface ClientContextLike {
   slots: {
     inject(slotName: string, factory: () => () => void): () => void
@@ -24,10 +29,8 @@ interface ClientContextLike {
       component: (props: Record<string, unknown>) => ReactElement | null,
     ): () => void
   }
-  layout?: {
-    selectPanel(panelId: string | null): void
-    readonly panelInfo?: ObservableLike<PanelInfoSnapshot>
-  }
+  layout?: LayoutServiceLike
+  inject?(deps: string[], callback: (ctx: ClientContextLike) => void): void
   get<T = unknown>(name: string): T | undefined
   effect(fn: () => (() => void) | void, label?: string): void
 }
@@ -59,6 +62,7 @@ export function apply(ctx: Context): void {
   const client = ctx as unknown as ClientContextLike
   if (!client.slots) return
 
+  let layoutRef: LayoutServiceLike | undefined
   let activeExternalSignal: { readonly tab: WorkbenchTabId; readonly seq: number } | undefined
   const tabListeners = new Set<(sig: { readonly tab: WorkbenchTabId; readonly seq: number }) => void>()
   let tabSeq = 0
@@ -111,24 +115,37 @@ export function apply(ctx: Context): void {
     }, 'dsh-workbench-analytics: stylesheet')
   }
 
-  // Redirect any external navigation to standalone 'schedules' panel into the merged 工作台 tab.
-  if (client.layout?.panelInfo) {
-    client.effect(() => {
-      const panelInfo = client.layout?.panelInfo
-      if (!panelInfo) return
-      const handleChange = (): void => {
-        if (panelInfo.getSnapshot()?.activePanelId === 'schedules') {
-          requestTab('schedules')
-          try {
-            client.layout?.selectPanel('workbench-analytics')
-          } catch {
-            // Panel might be unmounted during teardown.
+  // Safely bind optional 'layout' via ctx.inject(['layout']) so Cordis never throws
+  // "cannot get property 'layout' without inject".
+  if (typeof client.inject === 'function') {
+    client.inject(['layout'], (layoutCtx) => {
+      const layout = layoutCtx.layout
+      layoutRef = layout
+      layoutCtx.effect(() => {
+        const panelInfo = layout?.panelInfo
+        if (!panelInfo) {
+          return () => {
+            if (layoutRef === layout) layoutRef = undefined
           }
         }
-      }
-      handleChange()
-      return panelInfo.subscribe(handleChange)
-    }, 'dsh-workbench-analytics: redirect-schedules-panel')
+        const handleChange = (): void => {
+          if (panelInfo.getSnapshot()?.activePanelId === 'schedules') {
+            requestTab('schedules')
+            try {
+              layout.selectPanel('workbench-analytics')
+            } catch {
+              // Panel might be unmounted during teardown.
+            }
+          }
+        }
+        handleChange()
+        const unsubscribe = panelInfo.subscribe(handleChange)
+        return () => {
+          unsubscribe()
+          if (layoutRef === layout) layoutRef = undefined
+        }
+      }, 'dsh-workbench-analytics: redirect-schedules-panel')
+    })
   }
 
   const openSession = (sessionId: string): void => {
@@ -139,11 +156,11 @@ export function apply(ctx: Context): void {
       const workspace = client.get<{ openSession?: (id: string) => void }>('uiWorkspace')
       workspace?.openSession?.(sessionId)
     }
-    client.layout?.selectPanel(null)
+    layoutRef?.selectPanel(null)
   }
 
   const createSession = (): void => {
-    client.layout?.selectPanel(null)
+    layoutRef?.selectPanel(null)
   }
 
   const startPrompt = (prompt: string): void => {
@@ -154,7 +171,7 @@ export function apply(ctx: Context): void {
       ) => void
     }>('uiWorkspace')
     workspace?.startSession?.(undefined, { prompt, whenDraftExists: 'append' })
-    client.layout?.selectPanel(null)
+    layoutRef?.selectPanel(null)
   }
 
   client.slots.inject('sidebar.panellist', () =>
