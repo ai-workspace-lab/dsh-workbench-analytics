@@ -1,0 +1,328 @@
+export const WORKBENCH_ANALYTICS_CSS = `
+.wb-root {
+  --wb-bg: #ffffff;
+  --wb-surface: #ffffff;
+  --wb-surface-muted: #f7f9fc;
+  --wb-border: #e5e7eb;
+  --wb-text: #111827;
+  --wb-text-muted: #6b7280;
+  --wb-accent: #0b57d0;
+  --wb-accent-soft: #eff6ff;
+  --wb-heat-0: #eef2f6;
+  --wb-heat-1: #dbeafe;
+  --wb-heat-2: #93c5fd;
+  --wb-heat-3: #3b82f6;
+  --wb-heat-4: #1d4ed8;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--wb-bg);
+  color: var(--wb-text);
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+body[data-ds-dark-theme] .wb-root {
+  --wb-bg: #141422;
+  --wb-surface: #1b1e2e;
+  --wb-surface-muted: #171c28;
+  --wb-border: #2b3245;
+  --wb-text: #f3f4f6;
+  --wb-text-muted: #9ca3af;
+  --wb-accent: #4b8fe8;
+  --wb-accent-soft: rgba(75, 143, 232, 0.16);
+  --wb-heat-0: #1f2536;
+  --wb-heat-1: #1e3a5f;
+  --wb-heat-2: #1d4ed8;
+  --wb-heat-3: #3b82f6;
+  --wb-heat-4: #60a5fa;
+}
+
+.wb-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 24px 0;
+  border-bottom: 1px solid var(--wb-border);
+  background: var(--wb-bg);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.wb-tabs {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  overflow-x: auto;
+}
+
+.wb-tab {
+  position: relative;
+  padding: 10px 2px 12px;
+  border: none;
+  background: transparent;
+  color: var(--wb-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wb-tab[data-active='true'] {
+  color: var(--wb-text);
+  font-weight: 600;
+}
+
+.wb-tab[data-active='true']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--wb-accent);
+}
+
+.wb-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+}
+
+.wb-segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--wb-surface-muted);
+  border: 1px solid var(--wb-border);
+}
+
+.wb-range-btn {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--wb-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wb-range-btn[data-active='true'] {
+  background: var(--wb-surface);
+  color: var(--wb-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.wb-new-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: none;
+  background: #111827;
+  color: #ffffff;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body[data-ds-dark-theme] .wb-new-btn {
+  background: var(--wb-accent);
+}
+
+.wb-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  padding: 20px 24px 32px;
+}
+
+@media (max-width: 1040px) {
+  .wb-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wb-main-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.wb-insight-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wb-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 780px) {
+  .wb-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.wb-card {
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.wb-kpi-label {
+  font-size: 12px;
+  color: var(--wb-text-muted);
+  margin-bottom: 10px;
+}
+
+.wb-kpi-value {
+  font-size: 18px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-heatmap-months {
+  display: grid;
+  grid-template-columns: 36px repeat(52, minmax(10px, 1fr));
+  gap: 3px;
+  font-size: 11px;
+  color: var(--wb-text-muted);
+  margin-bottom: 6px;
+}
+
+.wb-heatmap-grid {
+  display: grid;
+  grid-template-columns: 36px repeat(52, minmax(10px, 1fr));
+  gap: 3px;
+  align-items: center;
+}
+
+.wb-heatmap-day-label {
+  font-size: 11px;
+  color: var(--wb-text-muted);
+}
+
+.wb-heat-cell {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 3px;
+  background: var(--wb-heat-0);
+}
+
+.wb-heat-cell[data-level='1'] { background: var(--wb-heat-1); }
+.wb-heat-cell[data-level='2'] { background: var(--wb-heat-2); }
+.wb-heat-cell[data-level='3'] { background: var(--wb-heat-3); }
+.wb-heat-cell[data-level='4'] { background: var(--wb-heat-4); }
+
+.wb-heatmap-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--wb-text-muted);
+}
+
+.wb-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--wb-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wb-table-wrap {
+  overflow-x: auto;
+}
+
+.wb-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  min-width: 680px;
+}
+
+.wb-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wb-text-muted);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--wb-border);
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-table tbody tr:hover {
+  background: var(--wb-surface-muted);
+  cursor: pointer;
+}
+
+.wb-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.wb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  display: inline-block;
+  background: var(--wb-accent);
+}
+
+.wb-dot[data-status='completed'] { background: #16a34a; }
+.wb-dot[data-status='in_progress'] { background: #2563eb; }
+.wb-dot[data-status='pending'] { background: #0b57d0; }
+
+.wb-section-title {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wb-subpanel {
+  padding: 20px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wb-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--wb-surface-muted);
+  overflow: hidden;
+}
+
+.wb-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wb-accent);
+}
+`

@@ -1,0 +1,5 @@
+# Optional standalone Workbench Analytics plugin for DeepSeek Harness (dsh).
+# Not bundled by default; installable and removable via dshmarket or dsh CLI.
+- insert:
+    - id: workbench-analytics
+      name: '@ai-workspace-lab/dsh-workbench-analytics'
