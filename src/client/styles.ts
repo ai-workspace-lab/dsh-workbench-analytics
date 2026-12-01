@@ -380,4 +380,236 @@ body[data-ds-dark-theme] .wb-new-btn {
   border-radius: 999px;
   background: var(--wb-accent);
 }
+
+.wb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wb-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.wb-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface-muted);
+  color: var(--wb-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wb-chip[data-active='true'] {
+  background: var(--wb-accent-soft);
+  border-color: var(--wb-accent);
+  color: var(--wb-accent);
+  font-weight: 600;
+}
+
+.wb-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface);
+  color: var(--wb-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.wb-btn:hover:not(:disabled) {
+  background: var(--wb-surface-muted);
+}
+
+.wb-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.wb-btn-primary {
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+  color: #ffffff;
+}
+
+.wb-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.95);
+  background: var(--wb-accent);
+}
+
+.wb-btn-danger {
+  color: #dc2626;
+}
+
+.wb-input {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface);
+  color: var(--wb-text);
+  font-size: 12px;
+  min-width: 180px;
+}
+
+.wb-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.wb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wb-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+@media (max-width: 780px) {
+  .wb-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--wb-text-muted);
+}
+
+.wb-schedule-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wb-schedule-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.wb-schedule-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--wb-text-muted);
+}
+
+.wb-schedule-prompt {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wb-surface-muted);
+  font-size: 12px;
+  color: var(--wb-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wb-gh-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wb-gh-bar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.wb-gh-bar-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--wb-surface-muted);
+  color: var(--wb-text-muted);
+  border: 1px solid var(--wb-border);
+}
+
+.wb-pill[data-tone='info'] {
+  background: var(--wb-accent-soft);
+  border-color: transparent;
+  color: var(--wb-accent);
+}
+
+.wb-pill[data-tone='success'] {
+  background: rgba(22, 163, 74, 0.12);
+  border-color: transparent;
+  color: #16a34a;
+}
+
+.wb-subcard {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface-muted);
+}
+
+.wb-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 780px) {
+  .wb-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Hide redundant standalone 自动化任务 sidebar row while merged inside 工作台 */
+div[class*="panelEntry"]:has(button[aria-label="自动化任务"]),
+div[class*="panelEntry"]:has(button[aria-label="Automation tasks"]),
+div[class*="panelEntry"]:has(button[aria-label="自動化タスク"]),
+div[class*="panelEntry"]:has(button[aria-label="Tareas de automatización"]),
+div[class*="panelEntry"]:has(button[aria-label="Tâches d'automatisation"]),
+div[class*="panelEntry"]:has(button[aria-label="Automatisierungsaufgaben"]),
+div[class*="panelEntry"]:has(button[aria-label="Задачи автоматизации"]),
+div[class*="panelEntry"]:has(button[aria-label="Tarefas de automação"]) {
+  display: none !important;
+}
 `

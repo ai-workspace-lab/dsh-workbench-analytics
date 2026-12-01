@@ -1,10 +1,20 @@
-import { createElement, type ReactElement } from 'react'
+import { createElement, useEffect, useState, type ReactElement } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
+import type { WorkbenchTabId } from '../types.js'
 import { WORKBENCH_ANALYTICS_CSS } from './styles.js'
 import { WorkbenchAnalyticsPage } from './WorkbenchAnalyticsPage.js'
 
 export * from './WorkbenchAnalyticsPage.js'
 export * from '../types.js'
+
+interface PanelInfoSnapshot {
+  readonly activePanelId?: string | null
+}
+
+interface ObservableLike<T> {
+  getSnapshot(): T
+  subscribe(listener: () => void): () => void
+}
 
 interface ClientContextLike {
   slots: {
@@ -16,6 +26,7 @@ interface ClientContextLike {
   }
   layout?: {
     selectPanel(panelId: string | null): void
+    readonly panelInfo?: ObservableLike<PanelInfoSnapshot>
   }
   get<T = unknown>(name: string): T | undefined
   effect(fn: () => (() => void) | void, label?: string): void
@@ -48,6 +59,46 @@ export function apply(ctx: Context): void {
   const client = ctx as unknown as ClientContextLike
   if (!client.slots) return
 
+  let activeExternalSignal: { readonly tab: WorkbenchTabId; readonly seq: number } | undefined
+  const tabListeners = new Set<(sig: { readonly tab: WorkbenchTabId; readonly seq: number }) => void>()
+  let tabSeq = 0
+
+  const requestTab = (tab: WorkbenchTabId): void => {
+    tabSeq += 1
+    activeExternalSignal = { tab, seq: tabSeq }
+    for (const listener of tabListeners) {
+      listener(activeExternalSignal)
+    }
+  }
+
+  function WorkbenchPageHost({
+    onOpenSession,
+    onCreateSession,
+    onStartPrompt,
+  }: {
+    readonly onOpenSession: (sessionId: string) => void
+    readonly onCreateSession: () => void
+    readonly onStartPrompt: (prompt: string) => void
+  }): ReactElement {
+    const [signal, setSignal] = useState(activeExternalSignal)
+    useEffect(() => {
+      const listener = (next: { readonly tab: WorkbenchTabId; readonly seq: number }) => {
+        setSignal(next)
+      }
+      tabListeners.add(listener)
+      return () => {
+        tabListeners.delete(listener)
+      }
+    }, [])
+
+    return createElement(WorkbenchAnalyticsPage, {
+      externalTabSignal: signal,
+      onOpenSession,
+      onCreateSession,
+      onStartPrompt,
+    })
+  }
+
   if (typeof document !== 'undefined') {
     client.effect(() => {
       const styleEl = document.createElement('style')
@@ -60,13 +111,49 @@ export function apply(ctx: Context): void {
     }, 'dsh-workbench-analytics: stylesheet')
   }
 
+  // Redirect any external navigation to standalone 'schedules' panel into the merged 工作台 tab.
+  if (client.layout?.panelInfo) {
+    client.effect(() => {
+      const panelInfo = client.layout?.panelInfo
+      if (!panelInfo) return
+      const handleChange = (): void => {
+        if (panelInfo.getSnapshot()?.activePanelId === 'schedules') {
+          requestTab('schedules')
+          try {
+            client.layout?.selectPanel('workbench-analytics')
+          } catch {
+            // Panel might be unmounted during teardown.
+          }
+        }
+      }
+      handleChange()
+      return panelInfo.subscribe(handleChange)
+    }, 'dsh-workbench-analytics: redirect-schedules-panel')
+  }
+
   const openSession = (sessionId: string): void => {
     const controller = client.get<{ openSession?: (id: string) => void }>('sessionController')
-    controller?.openSession?.(sessionId)
+    if (typeof controller?.openSession === 'function') {
+      controller.openSession(sessionId)
+    } else {
+      const workspace = client.get<{ openSession?: (id: string) => void }>('uiWorkspace')
+      workspace?.openSession?.(sessionId)
+    }
     client.layout?.selectPanel(null)
   }
 
   const createSession = (): void => {
+    client.layout?.selectPanel(null)
+  }
+
+  const startPrompt = (prompt: string): void => {
+    const workspace = client.get<{
+      startSession?: (
+        workspaceId: string | undefined,
+        opts?: { readonly prompt?: string; readonly whenDraftExists?: string },
+      ) => void
+    }>('uiWorkspace')
+    workspace?.startSession?.(undefined, { prompt, whenDraftExists: 'append' })
     client.layout?.selectPanel(null)
   }
 
@@ -86,9 +173,10 @@ export function apply(ctx: Context): void {
     client.slots.register(
       { name: 'main', key: 'workbench-analytics' },
       () =>
-        createElement(WorkbenchAnalyticsPage, {
+        createElement(WorkbenchPageHost, {
           onOpenSession: openSession,
           onCreateSession: createSession,
+          onStartPrompt: startPrompt,
         }),
     ),
   )

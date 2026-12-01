@@ -3,8 +3,10 @@
 适用于 **DeepSeek Harness (`dsh`)** 与 **XWorkmate** 的独立可选工作台数据统计看板插件。
 
 - **独立非内置**：不强制写入发行版默认清单，可通过 `dshmarket` 或本地路径自由安装、启停与卸载。
-- **五大视图**：`数据总览`、`模型分析`、`我的待办`、`项目 / 专项`、`收件箱`，支持 `全部 / 30日 / 7日` 时间窗口实时联动。
-- **真实数据聚合**：Host 侧只读接口 `GET /plugins/workbench-analytics/summary` 直接聚合 `DSH_HOME/sessions/`（兼容 `.v4.jsonl.zstd` 与 `.jsonl`），受 `webServer.verifyDesktop` 保护。
+- **六大视图**：`数据总览`、`模型分析`、`我的待办`、`项目 / 专项`、`自动化任务`、`收件箱`，支持 `全部 / 30日 / 7日` 时间窗口实时联动。
+- **合并自动化任务页签**：直接对接 Host `@deepseek-ai/dsh-schedule`（支持创建、暂停/恢复、立即运行、清理已结束任务与跳转会话），并自动去重独立侧边栏入口。
+- **连接器 -> GitHub 同步**：在 Host 侧复用 `@ai-workspace-lab/dsh-connectors` 的 `github` 授权凭据（零 Token 泄露给前端或缓存文件），同步 **组织 (Organizations)**、**Projects v2 / 仓库 (Repos)** 与 **Issues / 任务清单**。
+- **真实数据聚合**：`/plugins/workbench-analytics/{summary,schedules,github/*}` 全量受 `webServer.verifyDesktop` 保护，兼容 `.v4.jsonl.zstd` 多帧会话与 `.jsonl` 记录。
 
 ## 开发与校验
 

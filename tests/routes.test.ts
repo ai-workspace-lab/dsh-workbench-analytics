@@ -57,6 +57,7 @@ describe('workbench-analytics routes', () => {
 
     await handler!(
       {
+        method: 'GET',
         url: '/plugins/workbench-analytics/summary?range=7d',
         headers: { host: '127.0.0.1' },
       } as IncomingMessage,
@@ -68,5 +69,25 @@ describe('workbench-analytics routes', () => {
     expect(parsed.summary.range).toBe('7d')
     expect(parsed.summary.kpis.taskThreads).toBe(0)
     expect(parsed.summary.heatmap.cells).toHaveLength(52 * 7)
+
+    expect(routes.has('/plugins/workbench-analytics/schedules')).toBe(true)
+    expect(routes.has('/plugins/workbench-analytics/schedules/run')).toBe(true)
+    expect(routes.has('/plugins/workbench-analytics/github/status')).toBe(true)
+    expect(routes.has('/plugins/workbench-analytics/github/data')).toBe(true)
+    expect(routes.has('/plugins/workbench-analytics/github/sync')).toBe(true)
+
+    const ghStatusHandler = routes.get('/plugins/workbench-analytics/github/status')!
+    await ghStatusHandler(
+      {
+        method: 'GET',
+        url: '/plugins/workbench-analytics/github/status',
+        headers: { host: '127.0.0.1' },
+      } as IncomingMessage,
+      mockRes,
+    )
+    expect(statusCode).toBe(200)
+    const ghParsed = JSON.parse(rawBody) as { status: { configured: boolean; counts: { repos: number } } }
+    expect(ghParsed.status.configured).toBe(false)
+    expect(ghParsed.status.counts.repos).toBe(0)
   })
 })

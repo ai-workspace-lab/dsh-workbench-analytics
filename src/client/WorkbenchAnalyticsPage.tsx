@@ -1,38 +1,31 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type {
+  GitHubSyncDataResponse,
   WorkbenchAnalyticsSummary,
+  WorkbenchScheduleCreateInput,
+  WorkbenchScheduleListResponse,
+  WorkbenchScheduleUpdateInput,
   WorkbenchTabId,
   WorkbenchTimeRange,
 } from '../types.js'
+import { ProjectsTab } from './ProjectsTab.js'
+import { SchedulesTab } from './SchedulesTab.js'
+import { TodosTab } from './TodosTab.js'
+import { createHttpWorkbenchTransport, type WorkbenchClientTransport } from './transport.js'
 
-export interface WorkbenchClientTransport {
-  getSummary(range: WorkbenchTimeRange): Promise<WorkbenchAnalyticsSummary>
-}
-
-export function createHttpWorkbenchTransport(): WorkbenchClientTransport {
-  return {
-    async getSummary(range) {
-      const response = await fetch(
-        `/plugins/workbench-analytics/summary?range=${encodeURIComponent(range)}`,
-        { credentials: 'same-origin' },
-      )
-      const payload = (await response.json()) as {
-        summary?: WorkbenchAnalyticsSummary
-        error?: string
-      }
-      if (!response.ok || !payload.summary) {
-        throw new Error(payload.error || `Failed to load workbench analytics (${response.status})`)
-      }
-      return payload.summary
-    },
-  }
-}
+export type { WorkbenchClientTransport }
+export { createHttpWorkbenchTransport }
 
 export interface WorkbenchAnalyticsPageProps {
   readonly transport?: WorkbenchClientTransport
   readonly initialSummary?: WorkbenchAnalyticsSummary
+  readonly initialSchedules?: WorkbenchScheduleListResponse
+  readonly initialGitHub?: GitHubSyncDataResponse
+  readonly initialTab?: WorkbenchTabId
+  readonly externalTabSignal?: { readonly tab: WorkbenchTabId; readonly seq: number }
   readonly onOpenSession?: (sessionId: string) => void
   readonly onCreateSession?: () => void
+  readonly onStartPrompt?: (prompt: string) => void
 }
 
 const TABS: readonly { id: WorkbenchTabId; label: string }[] = [
@@ -40,6 +33,7 @@ const TABS: readonly { id: WorkbenchTabId; label: string }[] = [
   { id: 'models', label: '模型分析' },
   { id: 'todos', label: '我的待办' },
   { id: 'projects', label: '项目 / 专项' },
+  { id: 'schedules', label: '自动化任务' },
   { id: 'inbox', label: '收件箱' },
 ]
 
@@ -194,18 +188,40 @@ function RhythmRing({
 export function WorkbenchAnalyticsPage({
   transport,
   initialSummary,
+  initialSchedules,
+  initialGitHub,
+  initialTab = 'overview',
+  externalTabSignal,
   onOpenSession,
   onCreateSession,
+  onStartPrompt,
 }: WorkbenchAnalyticsPageProps): ReactElement {
   const [client] = useState<WorkbenchClientTransport>(
     () => transport ?? createHttpWorkbenchTransport(),
   )
-  const [tab, setTab] = useState<WorkbenchTabId>('overview')
+  const [tab, setTab] = useState<WorkbenchTabId>(initialTab)
   const [range, setRange] = useState<WorkbenchTimeRange>(initialSummary?.range ?? 'all')
   const [summary, setSummary] = useState<WorkbenchAnalyticsSummary | null>(initialSummary ?? null)
   const [error, setError] = useState<string | null>(null)
   const [showMethodInfo, setShowMethodInfo] = useState(false)
   const [insightOpen, setInsightOpen] = useState(true)
+
+  const [schedules, setSchedules] = useState<WorkbenchScheduleListResponse | null>(
+    initialSchedules ?? null,
+  )
+  const [schedulesLoading, setSchedulesLoading] = useState(false)
+  const [schedulesError, setSchedulesError] = useState<string | null>(null)
+
+  const [githubData, setGithubData] = useState<GitHubSyncDataResponse | null>(initialGitHub ?? null)
+  const [selectedOrg, setSelectedOrg] = useState('')
+  const [syncingGitHub, setSyncingGitHub] = useState(false)
+  const [githubSyncError, setGithubSyncError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (externalTabSignal) {
+      setTab(externalTabSignal.tab)
+    }
+  }, [externalTabSignal])
 
   useEffect(() => {
     if (initialSummary && initialSummary.range === range) return
@@ -224,7 +240,90 @@ export function WorkbenchAnalyticsPage({
     }
   }, [client, initialSummary, range])
 
+  const loadSchedules = useCallback(async () => {
+    if (!client.listSchedules) return
+    setSchedulesLoading(true)
+    setSchedulesError(null)
+    try {
+      const next = await client.listSchedules()
+      setSchedules(next)
+    } catch (err: unknown) {
+      setSchedulesError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSchedulesLoading(false)
+    }
+  }, [client])
+
+  const loadGitHubData = useCallback(async () => {
+    if (!client.getGitHubData) return
+    try {
+      const next = await client.getGitHubData()
+      setGithubData(next)
+    } catch (err: unknown) {
+      setGithubSyncError(err instanceof Error ? err.message : String(err))
+    }
+  }, [client])
+
+  useEffect(() => {
+    if (!initialSchedules) void loadSchedules()
+    if (!initialGitHub) void loadGitHubData()
+  }, [initialSchedules, initialGitHub, loadSchedules, loadGitHubData])
+
+  const handleCreateSchedule = async (input: WorkbenchScheduleCreateInput): Promise<void> => {
+    if (!client.createSchedule) throw new Error('Schedule creation unavailable')
+    await client.createSchedule(input)
+    await loadSchedules()
+  }
+
+  const handleUpdateSchedule = async (input: WorkbenchScheduleUpdateInput): Promise<void> => {
+    if (!client.updateSchedule) throw new Error('Schedule update unavailable')
+    await client.updateSchedule(input)
+    await loadSchedules()
+  }
+
+  const handleRunSchedule = async (id: string): Promise<void> => {
+    if (!client.runSchedule) throw new Error('Schedule execution unavailable')
+    await client.runSchedule(id)
+    await loadSchedules()
+  }
+
+  const handleDeleteSchedule = async (
+    id: string,
+    expectedUpdatedAt?: string | null,
+  ): Promise<void> => {
+    if (!client.deleteSchedule) throw new Error('Schedule delete unavailable')
+    await client.deleteSchedule(id, expectedUpdatedAt)
+    await loadSchedules()
+  }
+
+  const handleClearEndedSchedules = async (): Promise<void> => {
+    if (!client.clearEndedSchedules) throw new Error('Schedule cleanup unavailable')
+    await client.clearEndedSchedules()
+    await loadSchedules()
+  }
+
+  const handleSyncGitHub = async (): Promise<void> => {
+    if (!client.syncGitHub) return
+    setSyncingGitHub(true)
+    setGithubSyncError(null)
+    try {
+      const next = await client.syncGitHub(
+        selectedOrg ? { orgs: [selectedOrg] } : {},
+      )
+      setGithubData(next)
+    } catch (err: unknown) {
+      setGithubSyncError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSyncingGitHub(false)
+    }
+  }
+
   const kpis = summary?.kpis
+  const githubStatus = githubData?.status ?? null
+  const githubSnapshot = githubData?.snapshot ?? null
+  const recentGithubIssues = (githubSnapshot?.issues ?? [])
+    .filter((i) => i.state === 'open')
+    .slice(0, 8)
 
   return (
     <section className="wb-root" data-wb-dashboard="true">
@@ -240,6 +339,11 @@ export function WorkbenchAnalyticsPage({
               onClick={() => setTab(item.id)}
             >
               {item.label}
+              {item.id === 'schedules' && (schedules?.counts.active ?? 0) > 0 && (
+                <span style={{ marginLeft: 5, fontSize: 11, color: 'var(--wb-accent)' }}>
+                  {schedules!.counts.active}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -472,50 +576,47 @@ export function WorkbenchAnalyticsPage({
           )}
 
           {tab === 'todos' && (
-            <div data-wb-panel="todos" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {(summary?.todos ?? []).map((row) => (
-                <div
-                  key={row.id}
-                  className="wb-card"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
-                  onClick={() => onOpenSession?.(row.id)}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600 }}>{row.title}</div>
-                    <div style={{ fontSize: 12, color: 'var(--wb-text-muted)' }}>
-                      {`${row.project} · ${row.model} · ${statusLabel(row.status)}`}
-                    </div>
-                  </div>
-                  <span className="wb-link-btn">继续推进 →</span>
-                </div>
-              ))}
-              {(summary?.todos.length ?? 0) === 0 && (
-                <div className="wb-card" style={{ color: 'var(--wb-text-muted)' }}>
-                  当前没有待办 TaskThread
-                </div>
-              )}
-            </div>
+            <TodosTab
+              localTodos={summary?.todos ?? []}
+              githubStatus={githubStatus}
+              githubSnapshot={githubSnapshot}
+              selectedOrg={selectedOrg}
+              syncingGitHub={syncingGitHub}
+              syncError={githubSyncError}
+              onSelectOrg={setSelectedOrg}
+              onSyncGitHub={() => void handleSyncGitHub()}
+              onOpenSession={onOpenSession}
+              onStartPrompt={onStartPrompt}
+            />
           )}
 
           {tab === 'projects' && (
-            <div data-wb-panel="projects" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {(summary?.projects ?? []).map((proj) => (
-                <div key={proj.project} className="wb-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>{proj.project}</div>
-                    <div style={{ fontSize: 12, color: 'var(--wb-text-muted)' }}>
-                      {`${proj.threadCount} 线程 · 待处理 ${proj.pendingCount} · 已完成 ${proj.completedCount}`}
-                    </div>
-                  </div>
-                  <strong>{`${formatCompactTokens(proj.totalTokens)} Tokens`}</strong>
-                </div>
-              ))}
-              {(summary?.projects.length ?? 0) === 0 && (
-                <div className="wb-card" style={{ color: 'var(--wb-text-muted)' }}>
-                  暂无项目 / 专项数据
-                </div>
-              )}
-            </div>
+            <ProjectsTab
+              localProjects={summary?.projects ?? []}
+              githubStatus={githubStatus}
+              githubSnapshot={githubSnapshot}
+              selectedOrg={selectedOrg}
+              syncingGitHub={syncingGitHub}
+              syncError={githubSyncError}
+              onSelectOrg={setSelectedOrg}
+              onSyncGitHub={() => void handleSyncGitHub()}
+              onStartPrompt={onStartPrompt}
+            />
+          )}
+
+          {tab === 'schedules' && (
+            <SchedulesTab
+              data={schedules}
+              loading={schedulesLoading}
+              error={schedulesError}
+              onRefresh={() => void loadSchedules()}
+              onCreate={handleCreateSchedule}
+              onUpdate={handleUpdateSchedule}
+              onRun={handleRunSchedule}
+              onDelete={handleDeleteSchedule}
+              onClearEnded={handleClearEndedSchedules}
+              onOpenSession={onOpenSession}
+            />
           )}
 
           {tab === 'inbox' && (
@@ -534,7 +635,34 @@ export function WorkbenchAnalyticsPage({
                   <span className="wb-link-btn">查看 →</span>
                 </div>
               ))}
-              {(summary?.inbox.length ?? 0) === 0 && (
+              {recentGithubIssues.map((issue) => (
+                <div
+                  key={`inbox-gh-${issue.repoFullName}#${issue.number}`}
+                  className="wb-card"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{`[GitHub] ${issue.repoFullName}#${issue.number} · ${issue.title}`}</div>
+                    <div style={{ fontSize: 12, color: 'var(--wb-text-muted)' }}>
+                      {`${issue.kind === 'pull_request' ? 'PR' : 'Issue'} · @${issue.author}`}
+                    </div>
+                  </div>
+                  {onStartPrompt && (
+                    <button
+                      type="button"
+                      className="wb-btn"
+                      onClick={() =>
+                        onStartPrompt(
+                          `请跟进处理 GitHub ${issue.repoFullName}#${issue.number}：「${issue.title}」(${issue.htmlUrl})`,
+                        )
+                      }
+                    >
+                      打开处理
+                    </button>
+                  )}
+                </div>
+              ))}
+              {(summary?.inbox.length ?? 0) === 0 && recentGithubIssues.length === 0 && (
                 <div className="wb-card" style={{ color: 'var(--wb-text-muted)' }}>
                   收件箱暂无待处理通知
                 </div>
@@ -563,6 +691,24 @@ export function WorkbenchAnalyticsPage({
                   }
                 }
               />
+            </div>
+
+            <div className="wb-card">
+              <h3 className="wb-section-title">自动化与 GitHub 连接</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '7px 10px', fontSize: 12 }}>
+                <span style={{ color: 'var(--wb-text-muted)' }}>运行中自动化任务</span>
+                <button type="button" className="wb-link-btn" onClick={() => setTab('schedules')}>
+                  {`${schedules?.counts.active ?? 0} 项`}
+                </button>
+                <span style={{ color: 'var(--wb-text-muted)' }}>GitHub 组织 / 仓库</span>
+                <button type="button" className="wb-link-btn" onClick={() => setTab('projects')}>
+                  {`${githubStatus?.counts.organizations ?? 0} / ${githubStatus?.counts.repos ?? 0}`}
+                </button>
+                <span style={{ color: 'var(--wb-text-muted)' }}>GitHub 开放 Issue</span>
+                <button type="button" className="wb-link-btn" onClick={() => setTab('todos')}>
+                  {`${githubStatus?.counts.openTasks ?? 0} 项`}
+                </button>
+              </div>
             </div>
 
             <div className="wb-card">
