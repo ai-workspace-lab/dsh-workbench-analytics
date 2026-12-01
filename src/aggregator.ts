@@ -12,6 +12,7 @@ import type {
   ProjectSummaryItem,
   RecentThreadRow,
   SessionRecordInput,
+  SessionTodoEntry,
   TaskThreadStatus,
   WorkbenchAnalyticsSummary,
   WorkbenchTimeRange,
@@ -19,6 +20,7 @@ import type {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六'] as const
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
 
 export function toIsoDay(ms: number): string {
   const d = new Date(ms)
@@ -34,24 +36,54 @@ export function resolveDshHomeDir(explicit?: string, env: NodeJS.ProcessEnv = pr
   return join(homedir(), '.dsh')
 }
 
+export function decompressMultiFrameZstd(raw: Buffer): string {
+  const zstdFn = (zlib as unknown as { zstdDecompressSync?: (buf: Buffer) => Buffer })
+    .zstdDecompressSync
+  if (typeof zstdFn !== 'function') {
+    return ''
+  }
+
+  const offsets: number[] = []
+  let idx = 0
+  while ((idx = raw.indexOf(ZSTD_MAGIC, idx)) !== -1) {
+    offsets.push(idx)
+    idx += 4
+  }
+  if (offsets.length === 0) {
+    return ''
+  }
+
+  const parts: string[] = []
+  for (let i = 0; i < offsets.length; i += 1) {
+    const start = offsets[i]!
+    const end = i + 1 < offsets.length ? offsets[i + 1]! : raw.length
+    try {
+      parts.push(zstdFn(raw.subarray(start, end)).toString('utf8'))
+    } catch {
+      // Skip malformed partial frame while preserving decoded history.
+    }
+  }
+  return parts.join('\n')
+}
+
 function decodeSessionFileText(filePath: string): string {
   const raw = readFileSync(filePath)
   if (filePath.endsWith('.zstd') || filePath.endsWith('.zst')) {
-    const zstdFn = (zlib as unknown as { zstdDecompressSync?: (buf: Buffer) => Buffer })
-      .zstdDecompressSync
-    if (typeof zstdFn === 'function') {
-      return zstdFn(raw).toString('utf8')
-    }
-    return ''
+    return decompressMultiFrameZstd(raw)
   }
   return raw.toString('utf8')
 }
 
 function normalizeWorkspaceLabel(encodedDirName: string): string {
   if (!encodedDirName.startsWith('--')) return encodedDirName
+  if (encodedDirName.includes('default-workspace')) return 'default-workspace'
   const stripped = encodedDirName.replace(/^--+/, '').replace(/--+$/, '')
   const segments = stripped.split('-').filter(Boolean)
   return segments.length > 0 ? segments[segments.length - 1]! : encodedDirName
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
 function extractString(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
@@ -74,21 +106,95 @@ function extractNumber(obj: Record<string, unknown>, keys: readonly string[]): n
   return 0
 }
 
+function formatProviderModel(provider: string | undefined, model: string | undefined): string | undefined {
+  if (!model) return undefined
+  if (provider && !model.startsWith(`${provider}/`)) {
+    return `${provider}/${model}`
+  }
+  return model
+}
+
+function extractUsageTokens(usage: Record<string, unknown>): number {
+  const total = extractNumber(usage, ['totalTokens', 'total_tokens'])
+  if (total > 0) return total
+  return (
+    extractNumber(usage, ['inputTokens', 'input_tokens', 'prompt_tokens']) +
+    extractNumber(usage, ['outputTokens', 'output_tokens', 'completion_tokens'])
+  )
+}
+
+interface WorkspaceStoreMeta {
+  readonly sessionProjects: Map<string, { title: string; path?: string }>
+  readonly archivedIds: Set<string>
+}
+
+function readWorkspaceStoreMeta(dshHomeDir: string): WorkspaceStoreMeta {
+  const sessionProjects = new Map<string, { title: string; path?: string }>()
+  const archivedIds = new Set<string>()
+  const wsFile = join(dshHomeDir, 'storages', 'workspace.json')
+  if (!existsSync(wsFile)) {
+    return { sessionProjects, archivedIds }
+  }
+  try {
+    const raw = JSON.parse(readFileSync(wsFile, 'utf8')) as unknown
+    if (!isRecord(raw)) return { sessionProjects, archivedIds }
+
+    const globalSection = isRecord(raw.global) ? raw.global : undefined
+    if (globalSection && Array.isArray(globalSection.archivedSessionIds)) {
+      for (const id of globalSection.archivedSessionIds) {
+        if (typeof id === 'string') {
+          archivedIds.add(id.replace(/^session-/, ''))
+          archivedIds.add(id)
+        }
+      }
+    }
+
+    const tables = isRecord(raw.tables) ? raw.tables : undefined
+    const workspaces = tables && isRecord(tables.workspaces) ? tables.workspaces : undefined
+    if (workspaces) {
+      for (const entry of Object.values(workspaces)) {
+        if (!isRecord(entry)) continue
+        const wsPath = extractString(entry, ['path'])
+        const wsTitle =
+          extractString(entry, ['title']) ?? (wsPath ? basename(wsPath) : undefined)
+        if (!wsTitle || !Array.isArray(entry.sessionIds)) continue
+        for (const sid of entry.sessionIds) {
+          if (typeof sid === 'string') {
+            const cleanId = sid.replace(/^session-/, '')
+            sessionProjects.set(sid, { title: wsTitle, path: wsPath })
+            sessionProjects.set(cleanId, { title: wsTitle, path: wsPath })
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt optional workspace index.
+  }
+  return { sessionProjects, archivedIds }
+}
+
 function parseSessionEvents(
   sessionId: string,
-  project: string,
+  defaultProject: string,
+  defaultWorkspacePath: string | undefined,
+  isArchived: boolean,
   jsonlText: string,
   fallbackUpdatedMs: number,
 ): SessionRecordInput {
   let title = '新对话'
+  let firstUserSnippet: string | undefined
+  let project = defaultProject
+  let workspacePath = defaultWorkspacePath
   let model = 'default'
   let messageCount = 0
   let totalTokens = 0
-  let artifactCount = 0
+  let artifactCount = isArchived ? 1 : 0
   let createdAtMs = fallbackUpdatedMs
   let updatedAtMs = fallbackUpdatedMs
-  let status: TaskThreadStatus = 'pending'
+  let hasTurnEndSuccess = false
+  let hasActiveTurn = false
   let pendingApproval = false
+  let latestTodos: SessionTodoEntry[] = []
   const days = new Set<string>()
 
   const lines = jsonlText.split(/\r?\n/).filter((l) => l.trim().length > 0)
@@ -96,13 +202,13 @@ function parseSessionEvents(
     let parsed: Record<string, unknown>
     try {
       const raw = JSON.parse(line) as unknown
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
-      parsed = raw as Record<string, unknown>
+      if (!isRecord(raw)) continue
+      parsed = raw
     } catch {
       continue
     }
 
-    const ts = extractNumber(parsed, ['timestamp', 'ts', 'createdAt', 'createdAtMs', 'at'])
+    const ts = extractNumber(parsed, ['time', 'timestamp', 'ts', 'createdAt', 'createdAtMs', 'at'])
     if (ts > 0) {
       const normalizedTs = ts < 1e12 ? ts * 1000 : ts
       if (normalizedTs < createdAtMs || createdAtMs === fallbackUpdatedMs) {
@@ -114,65 +220,137 @@ function parseSessionEvents(
       days.add(toIsoDay(normalizedTs))
     }
 
-    const maybeTitle = extractString(parsed, ['title', 'sessionTitle', 'name'])
-    if (maybeTitle) {
-      title = maybeTitle
-    }
+    const evType = extractString(parsed, ['type', 'kind', 'role']) ?? ''
+    const data = isRecord(parsed.data) ? parsed.data : undefined
+    const payload = isRecord(parsed.payload) ? parsed.payload : undefined
 
-    const maybeModel = extractString(parsed, ['model', 'modelId'])
-    if (maybeModel) {
-      model = maybeModel
-    }
-
-    const payload =
-      parsed.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload)
-        ? (parsed.payload as Record<string, unknown>)
-        : undefined
-    if (payload) {
-      const pModel = extractString(payload, ['model', 'modelId'])
-      if (pModel) model = pModel
-      const pTitle = extractString(payload, ['title', 'sessionTitle'])
-      if (pTitle) title = pTitle
-      const usage =
-        payload.usage && typeof payload.usage === 'object' && !Array.isArray(payload.usage)
-          ? (payload.usage as Record<string, unknown>)
-          : undefined
-      if (usage) {
-        totalTokens += extractNumber(usage, ['total_tokens', 'totalTokens'])
-        if (extractNumber(usage, ['total_tokens', 'totalTokens']) === 0) {
-          totalTokens +=
-            extractNumber(usage, ['input_tokens', 'prompt_tokens']) +
-            extractNumber(usage, ['output_tokens', 'completion_tokens'])
+    if (evType === 'session') {
+      const cwd = extractString(parsed, ['cwd'])
+      if (cwd && !workspacePath) {
+        workspacePath = cwd
+        if (project === 'default-workspace' || project === 'workspace') {
+          project = basename(cwd) || project
         }
       }
     }
 
-    const evType = extractString(parsed, ['type', 'kind', 'role']) ?? ''
-    if (
-      evType.includes('message') ||
-      evType === 'user' ||
-      evType === 'assistant' ||
-      evType.includes('turn')
-    ) {
+    // Titles
+    if (evType === 'session/title' && data) {
+      const dTitle = extractString(data, ['title'])
+      if (dTitle) title = dTitle
+    }
+    const topTitle = extractString(parsed, ['title', 'sessionTitle'])
+    if (topTitle) title = topTitle
+    if (payload) {
+      const pTitle = extractString(payload, ['title', 'sessionTitle'])
+      if (pTitle) title = pTitle
+    }
+
+    // Model tracking (supports DSH v4 + generic schemas)
+    if (evType === 'model/selection' && data) {
+      const selModel = formatProviderModel(
+        extractString(data, ['provider']),
+        extractString(data, ['model', 'modelId']),
+      )
+      if (selModel) model = selModel
+    }
+    if ((evType === 'request/header' || evType === 'request/context') && data) {
+      const header = isRecord(data.header) ? data.header : undefined
+      const cfg = header && isRecord(header.config) ? header.config : data
+      const reqModel = formatProviderModel(
+        extractString(cfg, ['provider']),
+        extractString(cfg, ['model', 'modelId']),
+      )
+      if (reqModel) model = reqModel
+    }
+    const topModel = extractString(parsed, ['model', 'modelId'])
+    if (topModel) model = topModel
+    if (payload) {
+      const pModel = extractString(payload, ['model', 'modelId'])
+      if (pModel) model = pModel
+      if (isRecord(payload.usage)) {
+        totalTokens += extractUsageTokens(payload.usage)
+      }
+    }
+
+    // DSH v4 message & token accounting
+    if (evType === 'user/message' || evType === 'user') {
+      messageCount += 1
+      if (!firstUserSnippet && data && Array.isArray(data.content)) {
+        const firstTextPart = data.content.find(
+          (c): c is Record<string, unknown> => isRecord(c) && typeof c.text === 'string',
+        )
+        if (firstTextPart && typeof firstTextPart.text === 'string') {
+          const clean = firstTextPart.text.replace(/\s+/g, ' ').trim()
+          if (clean) {
+            firstUserSnippet = clean.length > 42 ? `${clean.slice(0, 42)}…` : clean
+          }
+        }
+      }
+    } else if (evType === 'assistant/message' || evType === 'assistant') {
+      messageCount += 1
+      if (data) {
+        if (isRecord(data.usage)) {
+          totalTokens += extractUsageTokens(data.usage)
+        }
+        const msgObj = isRecord(data.message) ? data.message : undefined
+        const msgSource = msgObj && isRecord(msgObj.source) ? msgObj.source : undefined
+        if (msgSource) {
+          const srcModel = formatProviderModel(
+            extractString(msgSource, ['provider']),
+            extractString(msgSource, ['model', 'modelId']),
+          )
+          if (srcModel) model = srcModel
+        }
+      }
+    } else if (evType.includes('message') && !evType.includes('system') && !evType.includes('developer')) {
       messageCount += 1
     }
+
+    if (evType === 'todo/write' && data && Array.isArray(data.todos)) {
+      latestTodos = data.todos
+        .filter((t): t is Record<string, unknown> => isRecord(t) && typeof t.content === 'string')
+        .map((t) => ({
+          content: String(t.content),
+          status:
+            t.status === 'completed' || t.status === 'in_progress'
+              ? t.status
+              : 'pending',
+        }))
+    }
+
     if (evType.includes('artifact') || evType.includes('deliverable')) {
       artifactCount += 1
     }
-    if (evType.includes('approval') && !evType.includes('resolved')) {
+    if (evType === 'approval/requested' || (evType.includes('approval') && !evType.includes('policy') && !evType.includes('resolved'))) {
       pendingApproval = true
     }
-    if (evType.includes('turn/end') || evType.includes('completed')) {
-      status = 'completed'
+    if (evType === 'approval/resolved') {
       pendingApproval = false
-    } else if (evType.includes('turn/start') || evType.includes('running')) {
-      status = 'in_progress'
+    }
+    if (evType === 'turn/start' || evType.includes('running')) {
+      hasActiveTurn = true
+      hasTurnEndSuccess = false
+    }
+    if (evType === 'turn/end' || evType === 'completed') {
+      hasActiveTurn = false
+      const reason = data && isRecord(data.reason) ? data.reason : undefined
+      if (!reason || reason.kind !== 'error') {
+        hasTurnEndSuccess = true
+        pendingApproval = false
+      }
     }
   }
 
-  if (messageCount === 0 && lines.length > 0) {
-    status = 'pending'
-  } else if (status === 'pending' && messageCount >= 2) {
+  if (title === '新对话' && firstUserSnippet) {
+    title = firstUserSnippet
+  }
+
+  const hasOpenTodos = latestTodos.some((t) => t.status !== 'completed')
+  let status: TaskThreadStatus = 'pending'
+  if (isArchived || (hasTurnEndSuccess && !hasActiveTurn && !hasOpenTodos && !pendingApproval)) {
+    status = 'completed'
+  } else if (messageCount > 0 || hasActiveTurn || hasOpenTodos) {
     status = 'in_progress'
   }
 
@@ -184,6 +362,7 @@ function parseSessionEvents(
     id: sessionId,
     title,
     project,
+    workspacePath,
     model,
     status,
     messageCount,
@@ -193,6 +372,7 @@ function parseSessionEvents(
     updatedAtMs,
     activityDates: [...days],
     pendingApproval,
+    todos: latestTodos,
   }
 }
 
@@ -202,6 +382,7 @@ export function readDshSessionsFromHome(dshHomeDir: string): SessionRecordInput[
     return []
   }
 
+  const wsMeta = readWorkspaceStoreMeta(dshHomeDir)
   const results: SessionRecordInput[] = []
   let workspaceDirs: string[] = []
   try {
@@ -214,7 +395,7 @@ export function readDshSessionsFromHome(dshHomeDir: string): SessionRecordInput[
 
   for (const wsDirName of workspaceDirs) {
     const wsPath = join(sessionsRoot, wsDirName)
-    const projectLabel = normalizeWorkspaceLabel(wsDirName)
+    const fallbackProject = normalizeWorkspaceLabel(wsDirName)
     let sessionDirs: string[] = []
     try {
       sessionDirs = readdirSync(wsPath, { withFileTypes: true })
@@ -247,8 +428,21 @@ export function readDshSessionsFromHome(dshHomeDir: string): SessionRecordInput[
         }
       }
 
+      const rawDirId = sessDirName
       const sessionId = sessDirName.replace(/^session-/, '') || basename(sessPath)
-      results.push(parseSessionEvents(sessionId, projectLabel, content, fallbackMs))
+      const meta = wsMeta.sessionProjects.get(rawDirId) ?? wsMeta.sessionProjects.get(sessionId)
+      const isArchived = wsMeta.archivedIds.has(rawDirId) || wsMeta.archivedIds.has(sessionId)
+
+      results.push(
+        parseSessionEvents(
+          sessionId,
+          meta?.title ?? fallbackProject,
+          meta?.path,
+          isArchived,
+          content,
+          fallbackMs,
+        ),
+      )
     }
   }
 
@@ -363,13 +557,13 @@ export function aggregateWorkbenchSummary(
     }))
     .sort((a, b) => b.threadCount - a.threadCount || b.totalTokens - a.totalTokens)
 
-  const topModel = models[0]?.model ?? '—'
+  const topModel =
+    models.find((m) => m.model !== 'default')?.model ?? models[0]?.model ?? '—'
 
-  // Build 52-week heatmap ending on current week's Saturday (or today's aligned grid).
   const totalWeeks = 52
   const endDate = new Date(nowMs)
   endDate.setHours(0, 0, 0, 0)
-  const endDow = endDate.getDay() // 0 Sun..6 Sat
+  const endDow = endDate.getDay()
   const gridStartMs = endDate.getTime() - (endDow + (totalWeeks - 1) * 7) * DAY_MS
 
   let maxDayCount = 0
@@ -402,7 +596,6 @@ export function aggregateWorkbenchSummary(
     }
   }
 
-  // 7-day workload trend ending today.
   const workload7d: DailyWorkloadPoint[] = []
   for (let offset = 6; offset >= 0; offset--) {
     const dayMs = endDate.getTime() - offset * DAY_MS
@@ -450,7 +643,7 @@ export function aggregateWorkbenchSummary(
     .sort((a, b) => b.lastUpdatedAtMs - a.lastUpdatedAtMs)
 
   const inbox: InboxEntry[] = filtered
-    .filter((t) => t.pendingApproval || t.artifactCount > 0 || t.status === 'pending')
+    .filter((t) => t.pendingApproval || t.artifactCount > 0 || t.status !== 'completed')
     .slice(0, 15)
     .map((t) => ({
       id: `inbox-${t.id}`,
@@ -466,18 +659,18 @@ export function aggregateWorkbenchSummary(
     }))
 
   const aiSuggestions: AiSuggestionItem[] = []
-  const firstPending = todos[0]
-  if (firstPending) {
+  const firstTodo = todos[0]
+  if (firstTodo) {
     aiSuggestions.push({
       id: 'suggest-next-step',
-      text: `为「${firstPending.title}」明确下一步行动，减少上下文切换。`,
-      sessionId: firstPending.id,
+      text: `为「${firstTodo.title}」明确下一步，减少上下文切换。`,
+      sessionId: firstTodo.id,
     })
   }
-  if (pendingCount >= 5) {
+  if (pendingCount + inProgressCount >= 5) {
     aiSuggestions.push({
       id: 'suggest-cleanup',
-      text: `当前有 ${pendingCount} 个待处理会话，建议归档已完成线程并收敛活跃专项。`,
+      text: `当前有 ${pendingCount + inProgressCount} 个推进中会话，建议归档已完成线程以聚焦重点。`,
     })
   }
   if (aiSuggestions.length === 0) {
@@ -495,7 +688,7 @@ export function aggregateWorkbenchSummary(
       messages,
       totalTokens,
       activeDays: activeDaySet.size,
-      pendingCount,
+      pendingCount: pendingCount + inProgressCount,
       activeProjects: projectMap.size,
       archivedArtifacts,
       topModel,

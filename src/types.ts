@@ -4,6 +4,11 @@ export type WorkbenchTabId = 'overview' | 'models' | 'todos' | 'projects' | 'inb
 
 export type TaskThreadStatus = 'pending' | 'in_progress' | 'completed'
 
+export interface SessionTodoEntry {
+  readonly content: string
+  readonly status: 'pending' | 'in_progress' | 'completed'
+}
+
 export interface SessionRecordInput {
   readonly id: string
   readonly title: string
@@ -19,6 +24,7 @@ export interface SessionRecordInput {
   readonly activityDates?: readonly string[]
   readonly pendingApproval?: boolean
   readonly summaryNote?: string
+  readonly todos?: readonly SessionTodoEntry[]
 }
 
 export interface WorkbenchKpis {

@@ -75,7 +75,7 @@ export function apply(ctx: Context): void {
       {
         name: 'sidebar.panellist',
         id: 'workbench-analytics',
-        order: 2,
+        order: 1,
         label: () => '工作台',
       },
       ({ size }: { size?: number }) => createElement(WorkbenchSidebarIcon, { size }),

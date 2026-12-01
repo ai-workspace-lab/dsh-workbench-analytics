@@ -92,12 +92,25 @@ describe('workbench-analytics aggregator', () => {
       if (typeof zstdFn === 'function') {
         const sessZstdDir = join(wsDir, 'session-beta')
         mkdirSync(sessZstdDir, { recursive: true })
-        const zstdPayload = zstdFn(
+        // Concatenate two separate zstd frames matching DSH v4 append-only event log format.
+        const frame1 = zstdFn(
           Buffer.from(
-            JSON.stringify({ type: 'user', title: 'Beta Zstd', model: 'qwen2.5-coder:latest', timestamp: 1_796_050_000_000 }) + '\n',
+            [
+              JSON.stringify({ type: 'session', version: 4, id: 'session-beta', createdAt: 1_796_050_000_000 }),
+              JSON.stringify({ type: 'model/selection', time: 1_796_050_005_000, data: { provider: 'nvidia-nim', model: 'z-ai/glm-5.3-flash' } }),
+            ].join('\n') + '\n',
           ),
         )
-        writeFileSync(join(sessZstdDir, 'session.v4.jsonl.zstd'), zstdPayload)
+        const frame2 = zstdFn(
+          Buffer.from(
+            [
+              JSON.stringify({ type: 'session/title', time: 1_796_050_010_000, data: { title: 'Beta Multi-Frame Zstd' } }),
+              JSON.stringify({ type: 'user/message', time: 1_796_050_015_000, data: { content: [{ type: 'text', text: 'Run test' }] } }),
+              JSON.stringify({ type: 'assistant/message', time: 1_796_050_020_000, data: { usage: { inputTokens: 1000, outputTokens: 250, totalTokens: 1250 }, message: { source: { provider: 'nvidia-nim', model: 'z-ai/glm-5.3-flash' } } } }),
+            ].join('\n') + '\n',
+          ),
+        )
+        writeFileSync(join(sessZstdDir, 'session.v4.jsonl.zstd'), Buffer.concat([frame1, frame2]))
       }
 
       const loaded = readDshSessionsFromHome(tempHome)
@@ -111,7 +124,10 @@ describe('workbench-analytics aggregator', () => {
       if (typeof zstdFn === 'function') {
         const beta = loaded.find((s) => s.id === 'beta')
         expect(beta).toBeDefined()
-        expect(beta?.title).toBe('Beta Zstd')
+        expect(beta?.title).toBe('Beta Multi-Frame Zstd')
+        expect(beta?.model).toBe('nvidia-nim/z-ai/glm-5.3-flash')
+        expect(beta?.messageCount).toBe(2)
+        expect(beta?.totalTokens).toBe(1250)
       }
     } finally {
       rmSync(tempHome, { recursive: true, force: true })
