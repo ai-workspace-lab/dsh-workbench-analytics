@@ -8,6 +8,11 @@ Optional standalone Workbench Analytics Dashboard plugin for **DeepSeek Harness 
 - **GitHub Connector Sync**: Uses configured `@ai-workspace-lab/dsh-connectors` (`github`) Host credentials cleanly on the Host side (never exposing tokens to the browser) to sync **Organizations**, **Projects v2 / Repositories**, and **Issues / Checklist Tasks** directly into `工作台` and `任务看板`.
 - **Live Host Aggregation**: Reads local `DSH_HOME/sessions/` records (`.jsonl` and multi-frame `.v4.jsonl.zstd`) via desktop-verified HTTP routes (`/plugins/workbench-analytics/{summary,board,board/sync-github,github/*}`).
 
+
+## Screenshots
+
+![XWorkmate Workbench Analytics Dashboard](assets/screenshot-1.jpg)
+
 ## Development
 
 ```bash
