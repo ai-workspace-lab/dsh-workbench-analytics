@@ -13,6 +13,12 @@ Optional standalone Workbench Analytics Dashboard plugin for **DeepSeek Harness 
 
 ![XWorkmate Workbench Analytics Dashboard](assets/screenshot-1.jpg)
 
+## Quick Prompt（C+V 直接执行）
+
+```text
+汇总我最近 7 天在 XWorkmate 的各模型线程数、Token 消耗与 GitHub 待办任务，按工作负荷排序并给出今日优先收口建议。
+```
+
 ## Development
 
 ```bash
