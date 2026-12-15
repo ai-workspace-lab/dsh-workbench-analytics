@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Context, Service } from '@deepseek-ai/cordis'
+import WebServer from '@deepseek-ai/dsh-host-webserver'
 import { describe, expect, it } from 'vitest'
+import * as workbenchPlugin from '../src/index.js'
 import { apply as applyWorkbench } from '../src/index.js'
 import type { WorkbenchAnalyticsSummary } from '../src/types.js'
 
@@ -89,5 +91,45 @@ describe('workbench-analytics routes', () => {
     const ghParsed = JSON.parse(rawBody) as { status: { configured: boolean; counts: { repos: number } } }
     expect(ghParsed.status.configured).toBe(false)
     expect(ghParsed.status.counts.repos).toBe(0)
+  })
+
+  it('integrates with @deepseek-ai/dsh-host-webserver 0.3.0-rc.1 via ctx.plugin() and PeerScope authorization', async () => {
+    const ctx = new Context()
+    const peerAbort = new AbortController()
+    let allowRequest = true
+
+    ctx.on('webserver/authorize', () => {
+      if (!allowRequest) {
+        return { kind: 'deny', status: 403 }
+      }
+      return {
+        kind: 'allow',
+        peer: { signal: peerAbort.signal } as never,
+      }
+    })
+
+    const serverFiber = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+    const pluginFiber = ctx.plugin(workbenchPlugin, {
+      dshHome: '/tmp/nonexistent-dsh-home-for-test',
+    })
+
+    try {
+      await serverFiber
+      await pluginFiber
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      const origin = ctx.webServer.getOrigin()
+      const okRes = await fetch(`${origin}/plugins/workbench-analytics/summary?range=30d`)
+      expect(okRes.status).toBe(200)
+      const okBody = (await okRes.json()) as { summary: WorkbenchAnalyticsSummary }
+      expect(okBody.summary.range).toBe('30d')
+
+      allowRequest = false
+      const deniedRes = await fetch(`${origin}/plugins/workbench-analytics/summary`)
+      expect(deniedRes.status).toBe(403)
+    } finally {
+      await pluginFiber.dispose()
+      await serverFiber.dispose()
+    }
   })
 })

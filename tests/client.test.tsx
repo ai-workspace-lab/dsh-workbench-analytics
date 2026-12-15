@@ -275,4 +275,117 @@ describe('workbench-analytics client UI', () => {
     for (const l of listeners) l()
     expect(selectedPanels).toContain('workbench-analytics')
   })
+
+  it('renders redesigned 模型分析 tab with 5 KPIs, charts, 4 donuts, and detailed records', () => {
+    const now = new Date(2026, 11, 15, 19, 5, 0, 0).getTime()
+    const summary = aggregateWorkbenchSummary(
+      [
+        {
+          id: 's-rich',
+          title: 'XConnect Audit',
+          project: 'xconnect-app',
+          model: 'google/gemini-4-hydrogen',
+          status: 'in_progress',
+          messageCount: 4,
+          totalTokens: 1_500_000,
+          artifactCount: 1,
+          createdAtMs: now - 3600_000,
+          updatedAtMs: now,
+          calls: [
+            {
+              id: 'call-1',
+              sessionId: 's-rich',
+              sessionTitle: 'XConnect Audit',
+              project: 'xconnect-app',
+              provider: 'google',
+              model: 'google/gemini-4-hydrogen',
+              timestampMs: now - 60_000,
+              reasoningEffort: 'high',
+              sourceKind: 'conversation',
+              uncachedInputTokens: 3134,
+              outputTokens: 368,
+              reasoningTokens: 120,
+              replyOutputTokens: 248,
+              cacheReadTokens: 37404,
+              cacheWriteTokens: 0,
+              totalTokens: 40906,
+              ttftMs: 1200,
+              thinkingMs: 800,
+              generationMs: 1600,
+              durationMs: 3600,
+              tokensPerSec: 185,
+              status: 'ok',
+            },
+            {
+              id: 'call-err',
+              sessionId: 's-rich',
+              sessionTitle: 'XConnect Audit',
+              project: 'xconnect-app',
+              provider: 'nvidia-nim',
+              model: 'nvidia-nim/bigcode/starcoder2-15b',
+              timestampMs: now,
+              reasoningEffort: 'low',
+              sourceKind: 'conversation',
+              uncachedInputTokens: 0,
+              outputTokens: 0,
+              reasoningTokens: 0,
+              replyOutputTokens: 0,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+              totalTokens: 0,
+              ttftMs: null,
+              thinkingMs: null,
+              generationMs: null,
+              durationMs: 9200,
+              tokensPerSec: null,
+              status: 'error',
+              errorCode: 'UNSUPPORTED_MODEL',
+              errorStatus: 404,
+              errorMessage: 'Model not served',
+            },
+          ],
+        },
+      ],
+      'all',
+      now,
+    )
+
+    const html = renderToStaticMarkup(
+      createElement(WorkbenchAnalyticsPage, {
+        initialSummary: summary,
+        initialTab: 'models',
+      }),
+    )
+
+    expect(html).toContain('data-wb-panel="models"')
+    expect(html).toContain('总 Token')
+    expect(html).toContain('输入 Token')
+    expect(html).toContain('输出 Token')
+    expect(html).toContain('缓存 Token')
+    expect(html).toContain('缓存命中率')
+    expect(html).toContain('小时趋势')
+    expect(html).toContain('分时活跃')
+    expect(html).toContain('模型分布')
+    expect(html).toContain('项目分布')
+    expect(html).toContain('推理强度分布')
+    expect(html).toContain('Token 构成')
+    expect(html).toContain('详细记录')
+    expect(html).toContain('92.3%')
+    expect(html).toContain('异常 404')
+    expect(html).toContain('XConnect Audit')
+  })
+
+  it('renders clean empty state in 模型分析 tab when no calls exist', () => {
+    const now = Date.UTC(2026, 11, 15, 12, 0, 0)
+    const summary = aggregateWorkbenchSummary([], 'all', now)
+    const html = renderToStaticMarkup(
+      createElement(WorkbenchAnalyticsPage, {
+        initialSummary: summary,
+        initialTab: 'models',
+      }),
+    )
+
+    expect(html).toContain('data-wb-panel="models"')
+    expect(html).toContain('暂无模型调用分析数据')
+  })
 })

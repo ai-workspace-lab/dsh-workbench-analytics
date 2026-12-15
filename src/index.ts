@@ -26,6 +26,7 @@ import type {
 
 export * from './types.js'
 export * from './aggregator.js'
+export * from './model-analytics.js'
 export * from './task-board.js'
 export * from './github-sync.js'
 export * from './routes.js'

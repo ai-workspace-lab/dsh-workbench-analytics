@@ -2,6 +2,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import zlib from 'node:zlib'
+import {
+  aggregateModelAnalytics,
+  SessionCallCollector,
+} from './model-analytics.js'
 import type {
   AiSuggestionItem,
   DailyWorkloadPoint,
@@ -196,6 +200,7 @@ function parseSessionEvents(
   let pendingApproval = false
   let latestTodos: SessionTodoEntry[] = []
   const days = new Set<string>()
+  const callCollector = new SessionCallCollector(sessionId)
 
   const lines = jsonlText.split(/\r?\n/).filter((l) => l.trim().length > 0)
   for (const line of lines) {
@@ -209,8 +214,8 @@ function parseSessionEvents(
     }
 
     const ts = extractNumber(parsed, ['time', 'timestamp', 'ts', 'createdAt', 'createdAtMs', 'at'])
-    if (ts > 0) {
-      const normalizedTs = ts < 1e12 ? ts * 1000 : ts
+    const normalizedTs = ts > 0 ? (ts < 1e12 ? ts * 1000 : ts) : 0
+    if (normalizedTs > 0) {
       if (normalizedTs < createdAtMs || createdAtMs === fallbackUpdatedMs) {
         createdAtMs = normalizedTs
       }
@@ -223,6 +228,8 @@ function parseSessionEvents(
     const evType = extractString(parsed, ['type', 'kind', 'role']) ?? ''
     const data = isRecord(parsed.data) ? parsed.data : undefined
     const payload = isRecord(parsed.payload) ? parsed.payload : undefined
+
+    callCollector.observeEvent(evType, normalizedTs > 0 ? normalizedTs : fallbackUpdatedMs, parsed, data)
 
     if (evType === 'session') {
       const cwd = extractString(parsed, ['cwd'])
@@ -358,6 +365,8 @@ function parseSessionEvents(
     days.add(toIsoDay(updatedAtMs))
   }
 
+  const calls = callCollector.finalize(title, project)
+
   return {
     id: sessionId,
     title,
@@ -373,6 +382,7 @@ function parseSessionEvents(
     activityDates: [...days],
     pendingApproval,
     todos: latestTodos,
+    ...(calls ? { calls } : {}),
   }
 }
 
@@ -680,6 +690,8 @@ export function aggregateWorkbenchSummary(
     })
   }
 
+  const modelAnalytics = aggregateModelAnalytics(allThreads, range, nowMs)
+
   return {
     range,
     generatedAtMs: nowMs,
@@ -706,6 +718,7 @@ export function aggregateWorkbenchSummary(
     aiSuggestions,
     recentThreads,
     models,
+    modelAnalytics,
     todos,
     projects,
     inbox,

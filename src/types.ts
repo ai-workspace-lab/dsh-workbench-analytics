@@ -15,6 +15,40 @@ export interface SessionTodoEntry {
   readonly status: 'pending' | 'in_progress' | 'completed'
 }
 
+export type ReasoningEffortBucket = 'max' | 'high' | 'medium' | 'low' | 'none'
+
+export type ModelCallSourceKind = 'conversation' | 'compaction' | 'other'
+
+export interface SessionCallRecord {
+  readonly id: string
+  readonly sessionId: string
+  readonly sessionTitle: string
+  readonly project: string
+  readonly provider: string
+  readonly model: string
+  readonly timestampMs: number
+  readonly reasoningEffort: ReasoningEffortBucket
+  readonly sourceKind: ModelCallSourceKind
+  readonly uncachedInputTokens: number
+  readonly outputTokens: number
+  readonly reasoningTokens: number
+  readonly replyOutputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly totalTokens: number
+  readonly ttftMs: number | null
+  readonly thinkingMs: number | null
+  readonly generationMs: number | null
+  readonly durationMs: number | null
+  readonly tokensPerSec: number | null
+  readonly status: 'ok' | 'error'
+  readonly errorCode?: string
+  readonly errorStatus?: number
+  readonly errorMessage?: string
+  readonly reasoningPreview?: string
+  readonly replyPreview?: string
+}
+
 export interface SessionRecordInput {
   readonly id: string
   readonly title: string
@@ -31,6 +65,7 @@ export interface SessionRecordInput {
   readonly pendingApproval?: boolean
   readonly summaryNote?: string
   readonly todos?: readonly SessionTodoEntry[]
+  readonly calls?: readonly SessionCallRecord[]
 }
 
 export interface WorkbenchKpis {
@@ -116,6 +151,108 @@ export interface RecentThreadRow {
   readonly updatedAtMs: number
 }
 
+export interface ModelAnalyticsDeltas {
+  readonly totalTokensPct: number | null
+  readonly inputTokensPct: number | null
+  readonly outputTokensPct: number | null
+  readonly cacheTokensPct: number | null
+  readonly cacheHitRatePts: number | null
+}
+
+export interface ModelAnalyticsKpis {
+  readonly totalTokens: number
+  readonly uncachedInputTokens: number
+  readonly outputTokens: number
+  readonly reasoningTokens: number
+  readonly replyOutputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly nonCachedTokens: number
+  readonly totalCalls: number
+  readonly conversationCount: number
+  readonly errorCount: number
+  readonly slowCount: number
+  readonly inputSharePercent: number
+  readonly reasoningShareOfOutputPercent: number
+  readonly cacheHitRatePercent: number | null
+  readonly avgTokensPerSec: number | null
+  readonly avgTtftMs: number | null
+  readonly deltas: ModelAnalyticsDeltas
+}
+
+export interface HourlyTrendPoint {
+  readonly hour: number
+  readonly label: string
+  readonly uncachedInputTokens: number
+  readonly outputTokens: number
+  readonly cacheReadTokens: number
+  readonly totalTokens: number
+  readonly calls: number
+  readonly errors: number
+  readonly cacheHitRatePercent: number | null
+  readonly avgTokensPerSec: number | null
+}
+
+export interface HourlyHeatmapCell {
+  readonly dayOfWeek: number
+  readonly hour: number
+  readonly calls: number
+  readonly tokens: number
+  readonly level: 0 | 1 | 2 | 3 | 4
+}
+
+export interface DailyActivityCell {
+  readonly date: string
+  readonly dayOfWeek: number
+  readonly weekIndex: number
+  readonly calls: number
+  readonly tokens: number
+  readonly level: 0 | 1 | 2 | 3 | 4
+}
+
+export interface DistributionSlice {
+  readonly key: string
+  readonly label: string
+  readonly tokens: number
+  readonly calls: number
+  readonly tokenSharePercent: number
+  readonly callSharePercent: number
+}
+
+export interface TokenComposition {
+  readonly cacheReadTokens: number
+  readonly uncachedInputTokens: number
+  readonly cacheWriteTokens: number
+  readonly replyOutputTokens: number
+  readonly reasoningOutputTokens: number
+}
+
+export interface ModelAnalyticsSummary {
+  readonly range: WorkbenchTimeRange
+  readonly kpis: ModelAnalyticsKpis
+  readonly hourlyTrend: readonly HourlyTrendPoint[]
+  readonly activityHeatmap: {
+    readonly cells: readonly HourlyHeatmapCell[]
+    readonly peakWindowLabel: string
+    readonly peakWindowCalls: number
+    readonly totalCalls: number
+  }
+  readonly calendarActivity: {
+    readonly months: readonly HeatmapMonthLabel[]
+    readonly cells: readonly DailyActivityCell[]
+  }
+  readonly modelDistribution: readonly DistributionSlice[]
+  readonly projectDistribution: readonly DistributionSlice[]
+  readonly reasoningDistribution: readonly DistributionSlice[]
+  readonly tokenComposition: TokenComposition
+  readonly sourceDistribution: readonly DistributionSlice[]
+  readonly records: readonly SessionCallRecord[]
+  readonly totalRecordCount: number
+  readonly errorRecordCount: number
+  readonly slowRecordCount: number
+  readonly slowThresholdMs: number
+}
+
 export interface WorkbenchAnalyticsSummary {
   readonly range: WorkbenchTimeRange
   readonly generatedAtMs: number
@@ -129,6 +266,7 @@ export interface WorkbenchAnalyticsSummary {
   readonly aiSuggestions: readonly AiSuggestionItem[]
   readonly recentThreads: readonly RecentThreadRow[]
   readonly models: readonly ModelBreakdownItem[]
+  readonly modelAnalytics?: ModelAnalyticsSummary
   readonly todos: readonly RecentThreadRow[]
   readonly projects: readonly ProjectSummaryItem[]
   readonly inbox: readonly InboxEntry[]

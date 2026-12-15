@@ -8,6 +8,7 @@ import type {
   WorkbenchTabId,
   WorkbenchTimeRange,
 } from '../types.js'
+import { ModelAnalyticsTab } from './ModelAnalyticsTab.js'
 import { ProjectsTab } from './ProjectsTab.js'
 import { TaskBoardTab } from './TaskBoardTab.js'
 import { TodosTab } from './TodosTab.js'
@@ -562,26 +563,10 @@ export function WorkbenchAnalyticsPage({
           )}
 
           {tab === 'models' && (
-            <div data-wb-panel="models" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {(summary?.models ?? []).map((item) => (
-                <div key={item.model} className="wb-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong>{item.model}</strong>
-                    <span style={{ color: 'var(--wb-text-muted)', fontSize: 12 }}>
-                      {`${item.threadCount} 线程 · ${item.messageCount} 消息 · ${formatCompactTokens(item.totalTokens)} Tokens (${item.sharePercent}%)`}
-                    </span>
-                  </div>
-                  <div className="wb-bar-track">
-                    <div className="wb-bar-fill" style={{ width: `${item.sharePercent}%` }} />
-                  </div>
-                </div>
-              ))}
-              {(summary?.models.length ?? 0) === 0 && (
-                <div className="wb-card" style={{ color: 'var(--wb-text-muted)' }}>
-                  暂无模型使用统计
-                </div>
-              )}
-            </div>
+            <ModelAnalyticsTab
+              analytics={summary?.modelAnalytics}
+              onOpenSession={onOpenSession}
+            />
           )}
 
           {tab === 'todos' && (
