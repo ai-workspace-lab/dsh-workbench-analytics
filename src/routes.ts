@@ -19,7 +19,11 @@ import type {
 interface WebRouteLike {
   readonly kind: 'exact'
   readonly path: string
-  readonly handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> | void
+  readonly handler: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    peer?: unknown,
+  ) => Promise<void> | void
 }
 
 interface WebServerLike {
@@ -106,18 +110,25 @@ export function applyWorkbenchAnalyticsRoutes(
     return () => {}
   }
 
-  const verify = async (req: IncomingMessage): Promise<boolean> => {
+  const verify = async (req: IncomingMessage, peer?: unknown): Promise<boolean> => {
     if (typeof server.verifyDesktop === 'function') {
       return server.verifyDesktop(req)
     }
+    if (peer !== undefined) {
+      return true
+    }
     const host = (req.headers.host ?? '').toLowerCase()
-    return host.startsWith('127.0.0.1') || host.startsWith('localhost')
+    return (
+      host.startsWith('127.0.0.1') ||
+      host.startsWith('localhost') ||
+      host.startsWith('[::1]')
+    )
   }
 
   const guard =
     (handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>) =>
-    async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-      if (!(await verify(req))) {
+    async (req: IncomingMessage, res: ServerResponse, peer?: unknown): Promise<void> => {
+      if (!(await verify(req, peer))) {
         sendJson(res, 403, { error: 'Forbidden' })
         return
       }
